@@ -1,0 +1,151 @@
+import { useEffect, useState } from 'react';
+import { Award, BarChart3, RotateCcw, Settings, Volume2, VolumeX } from 'lucide-react';
+import { FloatingEffects } from './components/FloatingEffects';
+import { GoldenEvent } from './components/GoldenEvent';
+import { MainStage } from './components/MainStage';
+import { ActiveModalType, Modals } from './components/Modals';
+import { RightPanel } from './components/RightPanel';
+import { getComboMultiplier } from './engine/gameMath';
+import { useGameEngine } from './hooks/useGameEngine';
+
+export function App() {
+  const {
+    state,
+    buffs,
+    floatingTexts,
+    senbeiParticles,
+    currentWord,
+    typingSession,
+    typingRevision,
+    missShake,
+    cookiePulse,
+    achievementToast,
+    goldenEvent,
+    currentKps,
+    totalPps,
+    clickPower,
+    handleKeyInput,
+    handleManualCookieClick,
+    triggerGoldenEffect,
+    buyBuilding,
+    buyUpgrade,
+    changeCategory,
+    skipWord,
+    ascend,
+    toggleSound,
+    toggleReducedFx,
+    exportSave,
+    importSave,
+    hardReset,
+  } = useGameEngine();
+
+  const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (activeModal) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key.length === 1) {
+        if (e.key === ' ') {
+          e.preventDefault();
+        }
+        handleKeyInput(e.key);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeModal, handleKeyInput]);
+
+  const isFever = getComboMultiplier(state.currentCombo, state) >= 5;
+
+  return (
+    <div className={`app-shell ${isFever ? 'fever-bg' : ''}`}>
+      <header className="top-nav">
+        <div className="top-nav-brand">
+          <span className="brand-logo">🍘 爆速タイプクリッカー</span>
+          <span className="brand-sub">〜伝説の煎餅とお助けババア〜</span>
+        </div>
+        <nav className="top-nav-actions" aria-label="ゲームメニュー">
+          <button type="button" className="nav-btn" onClick={() => setActiveModal('senbei')}>
+            🍘 煎餅図鑑
+          </button>
+          <button type="button" className="nav-btn" onClick={() => setActiveModal('achievements')}>
+            <Award size={16} /> 実績 ({state.achievements.length})
+          </button>
+          <button type="button" className="nav-btn" onClick={() => setActiveModal('stats')}>
+            <BarChart3 size={16} /> 統計
+          </button>
+          <button type="button" className="nav-btn prestige-btn" onClick={() => setActiveModal('prestige')}>
+            <RotateCcw size={16} /> 転生
+          </button>
+          <button
+            type="button"
+            className="nav-btn"
+            onClick={toggleSound}
+            aria-label={state.soundEnabled ? '効果音をオフにする' : '効果音をオンにする'}
+          >
+            {state.soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+          </button>
+          <button type="button" className="nav-btn" onClick={() => setActiveModal('settings')}>
+            <Settings size={16} /> 設定
+          </button>
+        </nav>
+      </header>
+
+      <div className="game-layout-2col">
+        <MainStage
+          state={state}
+          totalPps={totalPps}
+          clickPower={clickPower}
+          currentKps={currentKps}
+          buffs={buffs}
+          senbeiParticles={senbeiParticles}
+          cookiePulse={cookiePulse}
+          currentWord={currentWord}
+          typingSession={typingSession}
+          typingRevision={typingRevision}
+          missShake={missShake}
+          onCookieClick={(e) => handleManualCookieClick(e.clientX, e.clientY)}
+          onChangeCategory={changeCategory}
+          onSkipWord={skipWord}
+        />
+
+        <RightPanel
+          state={state}
+          buffs={buffs}
+          onBuyBuilding={buyBuilding}
+          onBuyUpgrade={buyUpgrade}
+        />
+      </div>
+
+      <GoldenEvent event={goldenEvent} onTrigger={triggerGoldenEffect} />
+
+      <FloatingEffects
+        items={floatingTexts}
+        isFever={isFever}
+        reducedFx={state.reducedFx}
+        achievementToast={achievementToast}
+      />
+
+      <Modals
+        activeModal={activeModal}
+        onClose={() => setActiveModal(null)}
+        state={state}
+        onAscend={ascend}
+        onToggleSound={toggleSound}
+        onToggleReducedFx={toggleReducedFx}
+        onExportSave={exportSave}
+        onImportSave={importSave}
+        onHardReset={hardReset}
+      />
+    </div>
+  );
+}
+
+export default App;
