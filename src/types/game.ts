@@ -1,3 +1,5 @@
+import { EggRarityId } from '../data/eggs';
+
 export type WordCategory = 'general' | 'speed' | 'chaos' | 'english';
 
 export interface WordItem {
@@ -74,10 +76,15 @@ export interface EggCoinParticle {
 
 export interface ShellShard {
   id: number;
+  startX: number;
+  startY: number;
   dx: number;
-  dy: number;
+  peakY: number;
+  endY: number;
   rot: number;
   size: number;
+  shapeIdx: number;
+  duration: number;
 }
 
 export interface SkyRainItem {
@@ -95,6 +102,8 @@ export interface GameState {
   totalCookiesRun: number;
   totalCookiesAllTime: number;
   coinCount: number;
+  keyCount: number;
+  currentEggRarity: EggRarityId;
   eggProgress: number;
   eggTarget: number;
   eggsHatched: number;

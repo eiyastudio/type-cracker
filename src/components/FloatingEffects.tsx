@@ -1,6 +1,6 @@
 import React from 'react';
 import { FloatingText, SkyRainItem } from '../types/game';
-import { GemSvg, GoldCoinSvg } from './GemIcon';
+import { GemSvg } from './GemIcon';
 
 interface FloatingEffectsProps {
   items: FloatingText[];
@@ -21,31 +21,29 @@ export const FloatingEffects: React.FC<FloatingEffectsProps> = ({
     <>
       {isFever && !reducedFx && <div className="manga-speedlines" aria-hidden="true" />}
 
-      {/* Background Sky Layer (behind all UI elements, NO rotation) */}
+      {/* Background Sky Layer for Gems (behind all UI elements, NO rotation) */}
       <div className="sky-rain-layer" aria-hidden="true">
-        {skyRain.map((item) => (
-          <div
-            key={item.id}
-            className={`sky-rain-item ${item.kind === 'gem' ? 'is-gem' : 'is-coin'}`}
-            style={
-              {
-                left: `${item.x}%`,
-                '--scale': item.scale,
-                animationDuration: `${item.duration}s`,
-              } as React.CSSProperties
-            }
-          >
-            {item.kind === 'gem' ? (
+        {skyRain
+          .filter((item) => item.kind === 'gem')
+          .map((item) => (
+            <div
+              key={item.id}
+              className="sky-rain-item is-gem"
+              style={
+                {
+                  left: `${item.x}%`,
+                  '--scale': item.scale,
+                  animationDuration: `${item.duration}s`,
+                } as React.CSSProperties
+              }
+            >
               <GemSvg
                 color={item.color ?? '#3b82f6'}
                 highlightColor={item.highlightColor ?? '#ffffff'}
                 size={38}
               />
-            ) : (
-              <GoldCoinSvg size={26} />
-            )}
-          </div>
-        ))}
+            </div>
+          ))}
       </div>
 
       <div className="floating-layer" aria-hidden="true">

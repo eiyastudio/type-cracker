@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ACHIEVEMENTS } from '../data/achievements';
-import { CARDS } from '../data/cards';
+import { CardDef, CARDS } from '../data/cards';
 import { GEMS } from '../data/gems';
 import { formatNumber } from '../engine/format';
 import {
@@ -14,6 +14,7 @@ import { TradingCard } from './TradingCard';
 
 export type ActiveModalType =
   | 'achievements'
+  | 'chest'
   | 'cards'
   | 'gems'
   | 'stats'
@@ -25,6 +26,7 @@ interface ModalsProps {
   activeModal: ActiveModalType;
   onClose: () => void;
   state: GameState;
+  onOpenChest: () => CardDef | null;
   onAscend: () => void;
   onToggleSound: () => void;
   onToggleReducedFx: () => void;
@@ -37,6 +39,7 @@ export const Modals: React.FC<ModalsProps> = ({
   activeModal,
   onClose,
   state,
+  onOpenChest,
   onAscend,
   onToggleSound,
   onToggleReducedFx,
@@ -48,6 +51,7 @@ export const Modals: React.FC<ModalsProps> = ({
   const [importText, setImportText] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [openedCard, setOpenedCard] = useState<CardDef | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -56,6 +60,7 @@ export const Modals: React.FC<ModalsProps> = ({
     if (activeModal) {
       setStatusMsg('');
       setConfirmReset(false);
+      setOpenedCard(null);
       if (!dialog.open) {
         dialog.showModal();
       }
@@ -93,6 +98,7 @@ export const Modals: React.FC<ModalsProps> = ({
       <div className="dialog-header">
         <h1 id="modal-title" className="dialog-title">
           {activeModal === 'achievements' && `🏆 実績 (${state.achievements.length}/${ACHIEVEMENTS.length})`}
+          {activeModal === 'chest' && `🧰 伝説の宝箱 (🗝️ 所持鍵: ${state.keyCount || 0}本)`}
           {activeModal === 'cards' && `🃏 ババア＆モンスターカード図鑑 (${collectedCardKinds}/${CARDS.length})`}
           {activeModal === 'gems' && `💎 神秘の宝石図鑑 (${collectedKinds}/${GEMS.length})`}
           {activeModal === 'stats' && '📊 統計データ'}
@@ -127,6 +133,38 @@ export const Modals: React.FC<ModalsProps> = ({
               })}
             </div>
           </>
+        )}
+
+        {activeModal === 'chest' && (
+          <div className="chest-panel">
+            <p className="dialog-desc">
+              卵が割れた時に稀に出る <strong>🗝️ 宝箱の鍵</strong> を使って、貴重なババア＆モンスターカードを召喚しよう！
+              レアな卵（白銀・黄金・虹）ほど鍵が出やすいぞ！
+            </p>
+            <div className="chest-stage">
+              {openedCard ? (
+                <div className="chest-result-wrap">
+                  <div className="chest-result-banner">✨ 宝箱からカードが出現！！ ✨</div>
+                  <TradingCard card={openedCard} size="large" />
+                </div>
+              ) : (
+                <div className="chest-closed-icon">🧰</div>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={(state.keyCount || 0) <= 0}
+              className="open-chest-btn"
+              onClick={() => {
+                const c = onOpenChest();
+                if (c) setOpenedCard(c);
+              }}
+            >
+              {(state.keyCount || 0) > 0
+                ? `🗝️ 鍵を1本使って宝箱を開ける！（残り ${state.keyCount} 本）`
+                : '鍵がありません（卵を割って鍵を手に入れよう！）'}
+            </button>
+          </div>
         )}
 
         {activeModal === 'cards' && (

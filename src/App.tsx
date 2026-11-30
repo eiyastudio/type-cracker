@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Award, BarChart3, RotateCcw, Settings, Volume2, VolumeX } from 'lucide-react';
 import { FloatingEffects } from './components/FloatingEffects';
 import { GoldenEvent } from './components/GoldenEvent';
 import { MainStage } from './components/MainStage';
 import { ActiveModalType, Modals } from './components/Modals';
 import { RightPanel } from './components/RightPanel';
+import { WebGpuCoinsCanvas } from './components/WebGpuCoinsCanvas';
 import { getComboMultiplier } from './engine/gameMath';
 import { useGameEngine } from './hooks/useGameEngine';
 
@@ -30,6 +31,7 @@ export function App() {
     clickPower,
     handleKeyInput,
     handleManualCookieClick,
+    openTreasureChest,
     triggerGoldenEffect,
     buyBuilding,
     buyUpgrade,
@@ -44,6 +46,7 @@ export function App() {
   } = useGameEngine();
 
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
+  const eggCenterRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -76,6 +79,13 @@ export function App() {
           <span className="brand-sub">〜伝説の煎餅とお助けババア〜</span>
         </div>
         <nav className="top-nav-actions" aria-label="ゲームメニュー">
+          <button
+            type="button"
+            className={`nav-btn chest-nav-btn ${(state.keyCount || 0) > 0 ? 'has-keys' : ''}`}
+            onClick={() => setActiveModal('chest')}
+          >
+            🧰 宝箱 (🗝️ {state.keyCount || 0})
+          </button>
           <button type="button" className="nav-btn" onClick={() => setActiveModal('cards')}>
             🃏 カード図鑑
           </button>
@@ -114,8 +124,8 @@ export function App() {
           haloOpacity={haloOpacity}
           justHatchedInfo={justHatchedInfo}
           buffs={buffs}
-          eggCoins={eggCoins}
           shellShards={shellShards}
+          eggCenterRef={eggCenterRef}
           cookiePulse={cookiePulse}
           currentWord={currentWord}
           typingSession={typingSession}
@@ -134,6 +144,12 @@ export function App() {
         />
       </div>
 
+      <WebGpuCoinsCanvas
+        eggCoins={eggCoins}
+        skyRain={skyRain}
+        eggCenterRef={eggCenterRef}
+      />
+
       <GoldenEvent event={goldenEvent} onTrigger={triggerGoldenEffect} />
 
       <FloatingEffects
@@ -148,6 +164,7 @@ export function App() {
         activeModal={activeModal}
         onClose={() => setActiveModal(null)}
         state={state}
+        onOpenChest={openTreasureChest}
         onAscend={ascend}
         onToggleSound={toggleSound}
         onToggleReducedFx={toggleReducedFx}

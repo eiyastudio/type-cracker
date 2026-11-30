@@ -1,14 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { SkipForward } from 'lucide-react';
-import { CardDef } from '../data/cards';
+import { EGG_RARITIES } from '../data/eggs';
 import { NEWS_TICKER } from '../data/news';
 import { CATEGORY_LABELS } from '../data/words';
 import { formatNumber, formatPps } from '../engine/format';
 import { getComboMultiplier, getMaxComboCap } from '../engine/gameMath';
 import { TypingSession } from '../engine/romaji';
-import { ActiveBuff, EggCoinParticle, GameState, ShellShard, WordCategory, WordItem } from '../types/game';
+import { IS_LOCALHOST } from '../hooks/useGameEngine';
+import { ActiveBuff, GameState, ShellShard, WordCategory, WordItem } from '../types/game';
 import { GoldCoinSvg } from './GemIcon';
-import { TradingCard } from './TradingCard';
+
+const SHARD_POLYGONS = [
+  '5,2 24,7 18,24 3,16',
+  '2,9 15,2 26,12 19,25 7,21',
+  '8,1 25,6 22,22 3,19',
+  '3,5 21,2 26,18 11,26 1,14',
+];
 
 interface MainStageProps {
   state: GameState;
@@ -17,12 +24,13 @@ interface MainStageProps {
   currentKps: number;
   haloOpacity: number;
   justHatchedInfo: {
-    card: CardDef;
+    bonusCoins: number;
+    gotKey: boolean;
     rewardText: string;
   } | null;
   buffs: ActiveBuff[];
-  eggCoins: EggCoinParticle[];
   shellShards: ShellShard[];
+  eggCenterRef: React.RefObject<HTMLButtonElement | null>;
   cookiePulse: boolean;
   currentWord: WordItem;
   typingSession: TypingSession;
@@ -41,8 +49,8 @@ export const MainStage: React.FC<MainStageProps> = ({
   haloOpacity,
   justHatchedInfo,
   buffs,
-  eggCoins,
   shellShards,
+  eggCenterRef,
   cookiePulse,
   currentWord,
   typingSession,
@@ -78,6 +86,7 @@ export const MainStage: React.FC<MainStageProps> = ({
   const eggsHatched = state.eggsHatched || 0;
 
   const isHatchedReveal = Boolean(justHatchedInfo);
+  const eggRarity = EGG_RARITIES[state.currentEggRarity || 'normal'] ?? EGG_RARITIES.normal;
   const crackLevel =
     isHatchedReveal || eggProgress === 0
       ? 0
@@ -88,13 +97,7 @@ export const MainStage: React.FC<MainStageProps> = ({
           : 1;
   const crackGlow = !isHatchedReveal && hatchRatio >= 0.5 ? (hatchRatio - 0.5) * 2 : 0;
 
-  const auraStageClass = isHatchedReveal
-    ? 'stage-cosmic'
-    : crackLevel === 3
-      ? 'stage-golden'
-      : crackLevel === 2
-        ? 'stage-spirited'
-        : 'stage-tired';
+  const auraStageClass = isHatchedReveal ? 'stage-golden' : eggRarity.auraClass;
 
   return (
     <main className="main-stage">
@@ -159,13 +162,15 @@ export const MainStage: React.FC<MainStageProps> = ({
         </div>
       )}
 
-      {/* Centerpiece: Fast-Cycling Hatching Egg -> Babaa Reveal */}
+      {/* Centerpiece: Fast-Cycling Hatching Egg -> Gold Burst & Rare Key */}
       <section className="medal-centerpiece" aria-label="割れる卵">
         <div className="evolution-badge-row">
           <span className="evolution-level-badge">
             {isHatchedReveal
-              ? '🥚💥 孵化成功！中身ゲット！'
-              : `🥚 割った卵: ${eggsHatched}個`}
+              ? justHatchedInfo?.gotKey
+                ? '🥚💥 大当たり！🗝️鍵ゲット！！'
+                : '🥚💥 金貨大爆発！！'
+              : `${eggRarity.badge} (割った数: ${eggsHatched})`}
           </span>
           <span className="senbei-counter-badge">
             <GoldCoinSvg size={16} /> 金貨: <strong>{formatNumber(state.coinCount || 0)}</strong> 枚
@@ -191,87 +196,74 @@ export const MainStage: React.FC<MainStageProps> = ({
             </svg>
           </div>
 
-          <div className="egg-coin-emitter" aria-hidden="true">
-            {eggCoins.map((c) => (
-              <div
-                key={c.id}
-                className="egg-coin-origin"
-                style={{ left: `${c.startX}px`, top: `${c.startY}px` }}
-              >
-                <div
-                  className="egg-coin-x"
-                  style={
-                    {
-                      '--dx': `${c.dx}px`,
-                      animationDuration: `${c.duration}s`,
-                    } as React.CSSProperties
-                  }
-                >
-                  <div
-                    className="egg-coin-y"
-                    style={
-                      {
-                        '--peak-y': `${c.peakY}px`,
-                        '--end-y': `${c.endY}px`,
-                        '--scale': c.scale,
-                        animationDuration: `${c.duration}s`,
-                      } as React.CSSProperties
-                    }
-                  >
-                    <GoldCoinSvg size={24} />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Shattering eggshell shards + shockwave on hatch */}
+          {/* Shattering eggshell shards (48 varied sizes & shapes with gravity arc) + shockwave */}
           {shellShards.length > 0 && (
             <div className="shell-shard-emitter" aria-hidden="true">
               <div className="hatch-shockwave" />
               {shellShards.map((s) => (
-                <svg
+                <div
                   key={s.id}
-                  width={s.size}
-                  height={s.size}
-                  viewBox="0 0 28 28"
-                  className="shell-shard"
-                  style={
-                    {
-                      '--dx': `${s.dx}px`,
-                      '--dy': `${s.dy}px`,
-                      '--rot': `${s.rot}deg`,
-                    } as React.CSSProperties
-                  }
+                  className="shell-shard-origin"
+                  style={{ left: `${s.startX}px`, top: `${s.startY}px` }}
                 >
-                  <polygon
-                    points="5,2 25,9 17,26 2,17"
-                    fill="#fffdf8"
-                    stroke="#bca88a"
-                    strokeWidth="2"
-                  />
-                  <polygon points="5,2 25,9 14,14" fill="#ffffff" fillOpacity="0.65" />
-                </svg>
+                  <div
+                    className="shell-shard-x"
+                    style={
+                      {
+                        '--dx': `${s.dx}px`,
+                        animationDuration: `${s.duration}s`,
+                      } as React.CSSProperties
+                    }
+                  >
+                    <div
+                      className="shell-shard-y"
+                      style={
+                        {
+                          '--peak-y': `${s.peakY}px`,
+                          '--end-y': `${s.endY}px`,
+                          '--rot': `${s.rot}deg`,
+                          animationDuration: `${s.duration}s`,
+                        } as React.CSSProperties
+                      }
+                    >
+                      <svg
+                        width={s.size}
+                        height={s.size}
+                        viewBox="0 0 28 28"
+                        className="shell-shard"
+                      >
+                        <polygon
+                          points={SHARD_POLYGONS[s.shapeIdx % SHARD_POLYGONS.length]}
+                          fill="#f7f1e3"
+                          stroke="#bda788"
+                          strokeWidth="1.6"
+                        />
+                        <polygon points="5,4 19,8 12,15" fill="#ffffff" fillOpacity="0.65" />
+                      </svg>
+                    </div>
+                  </div>
+                </div>
               ))}
             </div>
           )}
 
           <button
+            ref={eggCenterRef}
             type="button"
-            className={`big-cookie-btn ${auraStageClass} ${cookiePulse ? 'is-pulsing' : ''} ${isFever ? 'is-fever' : ''}`}
-            onClick={onCookieClick}
-            aria-label="卵を叩く"
+            className={`big-cookie-btn ${auraStageClass} ${cookiePulse ? 'is-pulsing' : ''} ${isFever ? 'is-fever' : ''} ${!IS_LOCALHOST ? 'no-click-cursor' : ''}`}
+            onClick={IS_LOCALHOST ? onCookieClick : undefined}
+            aria-label={IS_LOCALHOST ? '卵を叩く（localhost検証用）' : '神秘の卵'}
           >
-            {isHatchedReveal && justHatchedInfo ? (
+            {isHatchedReveal && justHatchedInfo?.gotKey ? (
               <div className="hatched-prize-reveal">
-                <TradingCard card={justHatchedInfo.card} size="large" />
+                <span className="hatched-key-solo" aria-label="宝箱の鍵ゲット">🗝️</span>
               </div>
             ) : (
               <>
                 <img
                   src="/assets/egg-1.png"
-                  alt="神秘の卵"
-                  className="big-cookie-img"
+                  alt={eggRarity.name}
+                  className={`big-cookie-img ${eggRarity.eggCssClass}`}
                   draggable={false}
                 />
                 {crackLevel > 0 && (
