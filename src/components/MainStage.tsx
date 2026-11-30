@@ -1,20 +1,28 @@
 import React, { useEffect, useState } from 'react';
 import { SkipForward } from 'lucide-react';
-import { getSenbeiEvolution } from '../data/evolution';
+import { CardDef } from '../data/cards';
 import { NEWS_TICKER } from '../data/news';
 import { CATEGORY_LABELS } from '../data/words';
 import { formatNumber, formatPps } from '../engine/format';
 import { getComboMultiplier, getMaxComboCap } from '../engine/gameMath';
 import { TypingSession } from '../engine/romaji';
-import { ActiveBuff, GameState, SenbeiParticle, WordCategory, WordItem } from '../types/game';
+import { ActiveBuff, EggCoinParticle, GameState, ShellShard, WordCategory, WordItem } from '../types/game';
+import { GoldCoinSvg } from './GemIcon';
+import { TradingCard } from './TradingCard';
 
 interface MainStageProps {
   state: GameState;
   totalPps: number;
   clickPower: number;
   currentKps: number;
+  haloOpacity: number;
+  justHatchedInfo: {
+    card: CardDef;
+    rewardText: string;
+  } | null;
   buffs: ActiveBuff[];
-  senbeiParticles: SenbeiParticle[];
+  eggCoins: EggCoinParticle[];
+  shellShards: ShellShard[];
   cookiePulse: boolean;
   currentWord: WordItem;
   typingSession: TypingSession;
@@ -30,8 +38,11 @@ export const MainStage: React.FC<MainStageProps> = ({
   totalPps,
   clickPower,
   currentKps,
+  haloOpacity,
+  justHatchedInfo,
   buffs,
-  senbeiParticles,
+  eggCoins,
+  shellShards,
   cookiePulse,
   currentWord,
   typingSession,
@@ -60,7 +71,30 @@ export const MainStage: React.FC<MainStageProps> = ({
   const isFever = comboMult >= 5;
   const comboProgress = Math.min(100, ((comboMult - 1) / Math.max(1, maxCap - 1)) * 100);
 
-  const evolution = getSenbeiEvolution(state.totalCookiesRun);
+  // Fast egg-hatching cycle (30 -> 80 -> 150 -> ... -> max 1000 hits)
+  const eggProgress = state.eggProgress || 0;
+  const eggTarget = state.eggTarget || 30;
+  const hatchRatio = Math.min(1, eggProgress / eggTarget);
+  const eggsHatched = state.eggsHatched || 0;
+
+  const isHatchedReveal = Boolean(justHatchedInfo);
+  const crackLevel =
+    isHatchedReveal || eggProgress === 0
+      ? 0
+      : hatchRatio >= 0.65
+        ? 3
+        : hatchRatio >= 0.3
+          ? 2
+          : 1;
+  const crackGlow = !isHatchedReveal && hatchRatio >= 0.5 ? (hatchRatio - 0.5) * 2 : 0;
+
+  const auraStageClass = isHatchedReveal
+    ? 'stage-cosmic'
+    : crackLevel === 3
+      ? 'stage-golden'
+      : crackLevel === 2
+        ? 'stage-spirited'
+        : 'stage-tired';
 
   return (
     <main className="main-stage">
@@ -125,67 +159,166 @@ export const MainStage: React.FC<MainStageProps> = ({
         </div>
       )}
 
-      {/* Centerpiece: Evolving Babaa Medal */}
-      <section className="medal-centerpiece" aria-label="進化するババアメダル">
+      {/* Centerpiece: Fast-Cycling Hatching Egg -> Babaa Reveal */}
+      <section className="medal-centerpiece" aria-label="割れる卵">
         <div className="evolution-badge-row">
-          <span className="evolution-level-badge">{evolution.current.title}</span>
+          <span className="evolution-level-badge">
+            {isHatchedReveal
+              ? '🥚💥 孵化成功！中身ゲット！'
+              : `🥚 割った卵: ${eggsHatched}個`}
+          </span>
           <span className="senbei-counter-badge">
-            🍘 焼いた煎餅: <strong>{formatNumber(state.senbeiCount || 0)}</strong> 枚
+            <GoldCoinSvg size={16} /> 金貨: <strong>{formatNumber(state.coinCount || 0)}</strong> 枚
           </span>
         </div>
 
-        <div className="medal-arena">
-          <div className="senbei-emitter" aria-hidden="true">
-            {senbeiParticles.map((p) => (
-              <span
-                key={p.id}
-                className={`senbei-particle ${p.isRare ? 'is-rare' : ''}`}
-                style={
-                  {
-                    '--dx': `${p.dx}px`,
-                    '--dy': `${p.dy}px`,
-                    '--rot': `${p.rot}deg`,
-                  } as React.CSSProperties
-                }
+        <div
+          className={`medal-arena ${auraStageClass} ${isFever ? 'is-fever' : ''} ${cookiePulse ? 'is-pulsing' : ''} ${isHatchedReveal ? 'is-hatch-shake' : ''}`}
+          style={{ '--combo-glow': Math.min(1, state.currentCombo / 60) } as React.CSSProperties}
+        >
+          {/* Dynamic rotating sacred halo behind the object */}
+          <div
+            className="sacred-halo-layer"
+            aria-hidden="true"
+            style={{ opacity: haloOpacity }}
+          >
+            <div className="halo-rays" />
+            <svg className="halo-geometry" viewBox="0 0 200 200">
+              <circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" strokeWidth="1.2" strokeDasharray="6 4" />
+              <circle cx="100" cy="100" r="72" fill="none" stroke="currentColor" strokeWidth="0.8" />
+              <polygon points="100,12 176,144 24,144" fill="none" stroke="currentColor" strokeWidth="0.9" />
+              <polygon points="100,188 24,56 176,56" fill="none" stroke="currentColor" strokeWidth="0.9" />
+            </svg>
+          </div>
+
+          <div className="egg-coin-emitter" aria-hidden="true">
+            {eggCoins.map((c) => (
+              <div
+                key={c.id}
+                className="egg-coin-origin"
+                style={{ left: `${c.startX}px`, top: `${c.startY}px` }}
               >
-                {p.emoji}
-              </span>
+                <div
+                  className="egg-coin-x"
+                  style={
+                    {
+                      '--dx': `${c.dx}px`,
+                      animationDuration: `${c.duration}s`,
+                    } as React.CSSProperties
+                  }
+                >
+                  <div
+                    className="egg-coin-y"
+                    style={
+                      {
+                        '--peak-y': `${c.peakY}px`,
+                        '--end-y': `${c.endY}px`,
+                        '--scale': c.scale,
+                        animationDuration: `${c.duration}s`,
+                      } as React.CSSProperties
+                    }
+                  >
+                    <GoldCoinSvg size={24} />
+                  </div>
+                </div>
+              </div>
             ))}
           </div>
 
+          {/* Shattering eggshell shards + shockwave on hatch */}
+          {shellShards.length > 0 && (
+            <div className="shell-shard-emitter" aria-hidden="true">
+              <div className="hatch-shockwave" />
+              {shellShards.map((s) => (
+                <svg
+                  key={s.id}
+                  width={s.size}
+                  height={s.size}
+                  viewBox="0 0 28 28"
+                  className="shell-shard"
+                  style={
+                    {
+                      '--dx': `${s.dx}px`,
+                      '--dy': `${s.dy}px`,
+                      '--rot': `${s.rot}deg`,
+                    } as React.CSSProperties
+                  }
+                >
+                  <polygon
+                    points="5,2 25,9 17,26 2,17"
+                    fill="#fffdf8"
+                    stroke="#bca88a"
+                    strokeWidth="2"
+                  />
+                  <polygon points="5,2 25,9 14,14" fill="#ffffff" fillOpacity="0.65" />
+                </svg>
+              ))}
+            </div>
+          )}
+
           <button
             type="button"
-            className={`big-cookie-btn ${evolution.current.auraClass} ${cookiePulse ? 'is-pulsing' : ''} ${isFever ? 'is-fever' : ''}`}
+            className={`big-cookie-btn ${auraStageClass} ${cookiePulse ? 'is-pulsing' : ''} ${isFever ? 'is-fever' : ''}`}
             onClick={onCookieClick}
-            aria-label={`${evolution.current.name}をクリック`}
+            aria-label="卵を叩く"
           >
-            <img
-              src={evolution.current.image}
-              alt={evolution.current.name}
-              className="big-cookie-img"
-              draggable={false}
-            />
+            {isHatchedReveal && justHatchedInfo ? (
+              <div className="hatched-prize-reveal">
+                <TradingCard card={justHatchedInfo.card} size="large" />
+              </div>
+            ) : (
+              <>
+                <img
+                  src="/assets/egg-1.png"
+                  alt="神秘の卵"
+                  className="big-cookie-img"
+                  draggable={false}
+                />
+                {crackLevel > 0 && (
+                  <div
+                    className="egg-crack-mask-layer"
+                    aria-hidden="true"
+                    style={{
+                      filter:
+                        crackGlow > 0
+                          ? `drop-shadow(0 0 ${4 + crackGlow * 8}px rgba(255, 212, 59, ${0.45 + crackGlow * 0.5}))`
+                          : undefined,
+                    }}
+                  >
+                    {crackLevel >= 1 && (
+                      <img src="/assets/crack-1.png" alt="" className="egg-crack-img" draggable={false} />
+                    )}
+                    {crackLevel >= 2 && (
+                      <img src="/assets/crack-2.png" alt="" className="egg-crack-img" draggable={false} />
+                    )}
+                    {crackLevel >= 3 && (
+                      <img src="/assets/crack-3.png" alt="" className="egg-crack-img" draggable={false} />
+                    )}
+                  </div>
+                )}
+              </>
+            )}
           </button>
         </div>
 
         <div className="evolution-progress-wrap">
-          {evolution.next ? (
+          {isHatchedReveal ? (
+            <div className="evolution-next-label is-max">
+              {justHatchedInfo?.rewardText}
+            </div>
+          ) : (
             <>
               <div className="evolution-next-label">
-                次の進化「<strong>{evolution.next.name}</strong>」まで: あと{' '}
-                {formatNumber(Math.max(0, evolution.next.minCookies - state.totalCookiesRun))}
+                卵が割れるまで: <strong>{eggProgress} / {eggTarget}</strong>（あと{' '}
+                {Math.max(0, eggTarget - eggProgress)} 回！）
               </div>
               <div className="evolution-bar-track">
                 <div
                   className="evolution-bar-fill"
-                  style={{ width: `${evolution.progressPercent}%` }}
+                  style={{ width: `${hatchRatio * 100}%` }}
                 />
               </div>
             </>
-          ) : (
-            <div className="evolution-next-label is-max">
-              ✨ 最終進化達成！全宇宙最強の神煎餅降臨！ ✨
-            </div>
           )}
         </div>
       </section>

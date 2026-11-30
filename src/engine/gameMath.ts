@@ -1,5 +1,6 @@
 import { BUILDINGS } from '../data/buildings';
-import { RARE_SENBEI } from '../data/senbei';
+import { CARDS } from '../data/cards';
+import { GEMS } from '../data/gems';
 import { UPGRADES } from '../data/upgrades';
 import { ActiveBuff, GameState } from '../types/game';
 
@@ -47,13 +48,24 @@ export function getBuildingSinglePps(buildingId: string, state: GameState): numb
   return def.basePps * mult;
 }
 
-export function getSenbeiBonusMultiplier(state: GameState): number {
+export function getGemBonusMultiplier(state: GameState): number {
   let bonusPct = 0;
-  for (const s of RARE_SENBEI) {
-    const count = state.rareSenbei?.[s.id] || 0;
+  for (const gem of GEMS) {
+    const count = state.collectedGems?.[gem.id] || 0;
     if (count > 0) {
-      // First copy gives full bonusPercent, extra copies give +1% each
-      bonusPct += s.bonusPercent + (count - 1);
+      // First gem grants full bonusPercent, duplicates grant +1% each
+      bonusPct += gem.bonusPercent + (count - 1);
+    }
+  }
+  return 1 + bonusPct / 100;
+}
+
+export function getCardBonusMultiplier(state: GameState): number {
+  let bonusPct = 0;
+  for (const card of CARDS) {
+    const count = state.collectedCards?.[card.id] || 0;
+    if (count > 0) {
+      bonusPct += card.bonusPercent + (count - 1) * 2;
     }
   }
   return 1 + bonusPct / 100;
@@ -63,8 +75,9 @@ export function getGlobalMultiplier(state: GameState, buffs: ActiveBuff[]): numb
   // Milk / Achievements bonus: +4% per achievement
   let mult = 1 + state.achievements.length * 0.04;
 
-  // Rare Senbei collection bonus
-  mult *= getSenbeiBonusMultiplier(state);
+  // Gem & Card collection bonuses
+  mult *= getGemBonusMultiplier(state);
+  mult *= getCardBonusMultiplier(state);
 
   // Prestige chips: +10% per chip
   mult *= 1 + state.prestigeChips * 0.1;

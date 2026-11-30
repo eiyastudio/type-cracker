@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ACHIEVEMENTS } from '../data/achievements';
 import { BUILDINGS } from '../data/buildings';
+import { CardDef, rollRandomCard } from '../data/cards';
 import { getSenbeiEvolution } from '../data/evolution';
-import { rollRareSenbei } from '../data/senbei';
+import { rollRandomGem } from '../data/gems';
 import { UPGRADES } from '../data/upgrades';
 import { WORDS } from '../data/words';
 import { soundEngine } from '../engine/audio';
 import { formatNumber } from '../engine/format';
 import {
   getBuildingCost,
+  getComboMultiplier,
   getEffectiveClickPower,
   getGoldenFrequencyMultiplier,
   getTotalPotentialPrestigeChips,
@@ -17,9 +19,11 @@ import {
 import { TypingSession } from '../engine/romaji';
 import {
   ActiveBuff,
+  EggCoinParticle,
   FloatingText,
   GameState,
-  SenbeiParticle,
+  ShellShard,
+  SkyRainItem,
   WordCategory,
   WordItem,
 } from '../types/game';
@@ -30,8 +34,12 @@ const INITIAL_STATE: GameState = {
   cookies: 0,
   totalCookiesRun: 0,
   totalCookiesAllTime: 0,
-  senbeiCount: 0,
-  rareSenbei: {},
+  coinCount: 0,
+  eggProgress: 0,
+  eggTarget: 30,
+  eggsHatched: 0,
+  collectedGems: {},
+  collectedCards: {},
   totalKeystrokes: 0,
   totalMisses: 0,
   totalWordsCompleted: 0,
@@ -70,7 +78,8 @@ function loadSavedState(): GameState {
       ...INITIAL_STATE,
       ...parsed,
       buildings: parsed.buildings ?? {},
-      rareSenbei: parsed.rareSenbei ?? {},
+      collectedGems: parsed.collectedGems ?? {},
+      collectedCards: parsed.collectedCards ?? {},
       upgrades: Array.isArray(parsed.upgrades) ? parsed.upgrades : [],
       achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
     };
@@ -85,11 +94,18 @@ function pickRandomWord(category: WordCategory, excludeId?: string): WordItem {
   return candidates[Math.floor(Math.random() * candidates.length)] ?? WORDS[0];
 }
 
+function getNextEggTarget(eggsHatchedAfter: number): number {
+  const targets = [30, 80, 150, 300, 500, 1000];
+  return targets[Math.min(eggsHatchedAfter, targets.length - 1)];
+}
+
 export function useGameEngine() {
   const [state, setState] = useState<GameState>(() => loadSavedState());
   const [buffs, setBuffs] = useState<ActiveBuff[]>([]);
   const [floatingTexts, setFloatingTexts] = useState<FloatingText[]>([]);
-  const [senbeiParticles, setSenbeiParticles] = useState<SenbeiParticle[]>([]);
+  const [eggCoins, setEggCoins] = useState<EggCoinParticle[]>([]);
+  const [shellShards, setShellShards] = useState<ShellShard[]>([]);
+  const [skyRain, setSkyRain] = useState<SkyRainItem[]>([]);
   const [currentWord, setCurrentWord] = useState<WordItem>(() =>
     pickRandomWord(loadSavedState().selectedCategory)
   );
@@ -99,11 +115,17 @@ export function useGameEngine() {
   const [achievementToast, setAchievementToast] = useState<string | null>(null);
   const [goldenEvent, setGoldenEvent] = useState<GoldenEventState | null>(null);
   const [currentKps, setCurrentKps] = useState(0);
+  const [haloOpacity, setHaloOpacity] = useState(0);
+  const [justHatchedInfo, setJustHatchedInfo] = useState<{
+    card: CardDef;
+    rewardText: string;
+  } | null>(null);
 
   const sessionRef = useRef<TypingSession>(
     new TypingSession(currentWord.reading, currentWord.isEnglish)
   );
   const keyTimestampsRef = useRef<number[]>([]);
+  const lastActiveTypeRef = useRef<number>(0);
   const floatIdRef = useRef(1);
   const senbeiIdRef = useRef(1);
   const stateRef = useRef(state);
@@ -138,29 +160,55 @@ export function useGameEngine() {
     []
   );
 
-  const spawnSenbeiParticles = useCallback((count: number, rareEmoji?: string) => {
-    if (stateRef.current.reducedFx && !rareEmoji) return;
-    const visualCount = Math.min(count, 8);
-    const created: SenbeiParticle[] = [];
+  const spawnEggCoins = useCallback((count: number) => {
+    if (stateRef.current.reducedFx) return;
+    const visualCount = Math.min(count, 4);
+    const created: EggCoinParticle[] = [];
     for (let i = 0; i < visualCount; i++) {
-      const angle = (Math.random() * Math.PI * 2);
-      const dist = 95 + Math.random() * 130;
-      const isRareThis = Boolean(rareEmoji && i === 0);
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const startX = side * (12 + Math.random() * 34);
+      const startY = -10 + Math.random() * 48;
       created.push({
         id: senbeiIdRef.current++,
-        emoji: isRareThis && rareEmoji ? rareEmoji : '🍘',
-        dx: Math.cos(angle) * dist,
-        dy: Math.sin(angle) * dist - 30,
-        rot: (Math.random() - 0.5) * 540,
-        isRare: isRareThis,
+        startX,
+        startY,
+        dx: side * (55 + Math.random() * 90),
+        peakY: -(35 + Math.random() * 40),
+        endY: 110 + Math.random() * 55,
+        scale: 0.8 + Math.random() * 0.25,
+        duration: 0.8 + Math.random() * 0.25,
       });
     }
-    setSenbeiParticles((prev) => [...prev.slice(-28), ...created]);
+    setEggCoins((prev) => [...prev.slice(-20), ...created]);
     const ids = new Set(created.map((c) => c.id));
     setTimeout(() => {
-      setSenbeiParticles((prev) => prev.filter((p) => !ids.has(p.id)));
-    }, 850);
+      setEggCoins((prev) => prev.filter((p) => !ids.has(p.id)));
+    }, 1100);
   }, []);
+
+  const spawnSkyRain = useCallback(
+    (kind: 'coin' | 'gem', count = 1, color?: string, highlightColor?: string) => {
+      if (stateRef.current.reducedFx && kind === 'coin') return;
+      const created: SkyRainItem[] = [];
+      for (let i = 0; i < count; i++) {
+        created.push({
+          id: senbeiIdRef.current++,
+          kind,
+          color,
+          highlightColor,
+          x: 6 + Math.random() * 64,
+          duration: kind === 'gem' ? 4.4 : 3.4 + Math.random() * 1.4,
+          scale: kind === 'gem' ? 1.1 : 0.8 + Math.random() * 0.35,
+        });
+      }
+      setSkyRain((prev) => [...prev.slice(-34), ...created]);
+      const ids = new Set(created.map((c) => c.id));
+      setTimeout(() => {
+        setSkyRain((prev) => prev.filter((item) => !ids.has(item.id)));
+      }, 4900);
+    },
+    []
+  );
 
   // Save helper
   const saveGame = useCallback(() => {
@@ -181,6 +229,11 @@ export function useGameEngine() {
       keyTimestampsRef.current = keyTimestampsRef.current.filter((t) => now - t <= 2000);
       const kps = keyTimestampsRef.current.length / 2;
       setCurrentKps(kps);
+
+      // Fade out sacred halo & magic circle when idle (>2.2s without typing)
+      if (lastActiveTypeRef.current === 0 || now - lastActiveTypeRef.current > 2200) {
+        setHaloOpacity((prev) => (prev > 0 ? Math.max(0, prev - 0.035) : 0));
+      }
 
       // Tick buffs
       setBuffs((prev) =>
@@ -319,32 +372,123 @@ export function useGameEngine() {
     }));
   }, [addFloatingText]);
 
+  const spawnShellShards = useCallback(() => {
+    if (stateRef.current.reducedFx) return;
+    const created: ShellShard[] = [];
+    for (let i = 0; i < 24; i++) {
+      const angle = (Math.PI * 2 * i) / 24 + (Math.random() - 0.5) * 0.28;
+      const dist = 180 + Math.random() * 190;
+      created.push({
+        id: senbeiIdRef.current++,
+        dx: Math.cos(angle) * dist,
+        dy: Math.sin(angle) * dist + 20,
+        rot: (Math.random() - 0.5) * 620,
+        size: 28 + Math.random() * 26,
+      });
+    }
+    setShellShards(created);
+    setTimeout(() => {
+      setShellShards([]);
+    }, 1150);
+  }, []);
+
+  const triggerEggHatch = useCallback(
+    (newHatchedCount: number, pps: number) => {
+      soundEngine.playGolden();
+      const card = rollRandomCard();
+      const bonusCoins = 50 + newHatchedCount * 35;
+      const bonusCookies = Math.max(500, pps * 30);
+
+      spawnShellShards();
+      spawnSkyRain('coin', 10);
+
+      const rewardText = `🃏 ${card.name} [${card.rarity}] + 🪙 ${bonusCoins}枚 + ${formatNumber(bonusCookies)}タイプ魂!`;
+      setJustHatchedInfo({
+        card,
+        rewardText,
+      });
+      setTimeout(() => setJustHatchedInfo(null), 3000);
+
+      addFloatingText('🥚💥 卵が砕け散った！！', 45, 22, '#ffd43b', true, rewardText);
+
+      // Every hatched egg also grants a 12s Babaa Blessing!
+      const hatchBuff: ActiveBuff = {
+        id: `hatch_${Date.now()}`,
+        name: '🥚 孵化祝福',
+        description: '12秒間 全生産量 ×3！',
+        type: 'pps_mult',
+        multiplier: 3,
+        remainingMs: 12000,
+        totalMs: 12000,
+      };
+      setBuffs((prev) => [...prev, hatchBuff]);
+
+      return { card, bonusCoins, bonusCookies };
+    },
+    [addFloatingText, spawnShellShards, spawnSkyRain]
+  );
+
   const handleManualCookieClick = useCallback(
     (clientX?: number, clientY?: number) => {
       const pps = getTotalPps(stateRef.current, buffsRef.current);
       const power = getEffectiveClickPower(stateRef.current, buffsRef.current, pps);
       const evoLevel = getSenbeiEvolution(stateRef.current.totalCookiesRun).current.level;
-      const senbeiEarned = 1 + (evoLevel - 1);
+      const coinsEarned = 1 + (evoLevel - 1);
 
       soundEngine.playType(stateRef.current.currentCombo);
 
+      lastActiveTypeRef.current = Date.now();
+      setHaloOpacity((prev) => Math.min(1, Math.max(0.55, prev + 0.15)));
+
       setCookiePulse(true);
       setTimeout(() => setCookiePulse(false), 90);
-      spawnSenbeiParticles(senbeiEarned);
+      spawnEggCoins(coinsEarned);
 
-      setState((prev) => ({
-        ...prev,
-        cookies: prev.cookies + power,
-        totalCookiesRun: prev.totalCookiesRun + power,
-        totalCookiesAllTime: prev.totalCookiesAllTime + power,
-        senbeiCount: (prev.senbeiCount || 0) + senbeiEarned,
-      }));
+      const isBonusActive =
+        buffsRef.current.length > 0 ||
+        getComboMultiplier(stateRef.current.currentCombo, stateRef.current) >= 5;
+      if (isBonusActive) {
+        spawnSkyRain('coin', 2);
+      }
+
+      const curProgress = (stateRef.current.eggProgress || 0) + 1;
+      const curTarget = stateRef.current.eggTarget || 30;
+      let hatchReward: { card: CardDef; bonusCoins: number; bonusCookies: number } | null = null;
+      if (curProgress >= curTarget) {
+        hatchReward = triggerEggHatch((stateRef.current.eggsHatched || 0) + 1, pps);
+      }
+
+      setState((prev) => {
+        const nextProgress = (prev.eggProgress || 0) + 1;
+        const target = prev.eggTarget || 30;
+        const hatched = nextProgress >= target;
+        const nextHatched = (prev.eggsHatched || 0) + (hatched ? 1 : 0);
+
+        const nextCards = hatchReward
+          ? {
+              ...(prev.collectedCards || {}),
+              [hatchReward.card.id]: ((prev.collectedCards || {})[hatchReward.card.id] || 0) + 1,
+            }
+          : prev.collectedCards || {};
+
+        return {
+          ...prev,
+          cookies: prev.cookies + power + (hatchReward?.bonusCookies ?? 0),
+          totalCookiesRun: prev.totalCookiesRun + power + (hatchReward?.bonusCookies ?? 0),
+          totalCookiesAllTime: prev.totalCookiesAllTime + power + (hatchReward?.bonusCookies ?? 0),
+          coinCount: (prev.coinCount || 0) + coinsEarned + (hatchReward?.bonusCoins ?? 0),
+          eggProgress: hatched ? 0 : nextProgress,
+          eggTarget: hatched ? getNextEggTarget(nextHatched) : target,
+          eggsHatched: nextHatched,
+          collectedCards: nextCards,
+        };
+      });
 
       const x = clientX ? Math.min(85, Math.max(15, (clientX / window.innerWidth) * 100)) : 38;
       const y = clientY ? Math.min(80, Math.max(20, (clientY / window.innerHeight) * 100)) : 45;
       addFloatingText(`+${formatNumber(power)}`, x, y, '#ffe066');
     },
-    [addFloatingText, spawnSenbeiParticles]
+    [addFloatingText, spawnEggCoins, spawnSkyRain, triggerEggHatch]
   );
 
   const handleKeyInput = useCallback(
@@ -366,8 +510,11 @@ export function useGameEngine() {
       setTypingRevision((r) => r + 1);
 
       if (result === 'hit' || result === 'complete') {
-        keyTimestampsRef.current.push(Date.now());
+        const now = Date.now();
+        keyTimestampsRef.current.push(now);
+        lastActiveTypeRef.current = now;
         const nextCombo = stateRef.current.currentCombo + 1;
+        setHaloOpacity(Math.min(1, 0.52 + nextCombo * 0.015));
         const pps = getTotalPps(stateRef.current, buffsRef.current);
         const basePower = getEffectiveClickPower(
           { ...stateRef.current, currentCombo: nextCombo },
@@ -378,14 +525,14 @@ export function useGameEngine() {
         const wordBonus = result === 'complete' ? basePower * 5 : 0;
         const totalGained = basePower + wordBonus;
 
-        // Senbei production scales with combo & babaa evolution stage
+        // Coins scale with combo & evolution stage
         const evoLevel = getSenbeiEvolution(stateRef.current.totalCookiesRun).current.level;
-        const baseSenbei = 1 + Math.floor(nextCombo / 15) + (evoLevel - 1);
-        const senbeiEarned = result === 'complete' ? baseSenbei * 2 : baseSenbei;
+        const baseCoins = 1 + Math.floor(nextCombo / 15) + (evoLevel - 1);
+        const coinsEarned = result === 'complete' ? baseCoins * 2 : baseCoins;
 
-        // Rare Senbei drop roll (higher on word complete & combo)
-        const rareChance = result === 'complete' ? 0.28 : Math.min(0.06, 0.025 + nextCombo * 0.0005);
-        const droppedRare = Math.random() < rareChance ? rollRareSenbei() : null;
+        // Occasional Gem drop (replaces bills)
+        const gemChance = result === 'complete' ? 0.12 : 0.005;
+        const droppedGem = Math.random() < gemChance ? rollRandomGem() : null;
 
         if (result === 'complete') {
           soundEngine.playWordComplete(nextCombo >= 50);
@@ -393,33 +540,61 @@ export function useGameEngine() {
           soundEngine.playType(nextCombo);
         }
 
-        if (droppedRare) {
+        if (droppedGem) {
           soundEngine.playAchievement();
+          spawnSkyRain('gem', 1, droppedGem.color, droppedGem.highlightColor);
           setAchievementToast(
-            `🍘 レア煎餅GET! ${droppedRare.emoji} ${droppedRare.name} [${droppedRare.rarity}]`
+            `💎 宝石GET!「${droppedGem.name}」[${droppedGem.rarity}]`
           );
-          setTimeout(() => setAchievementToast(null), 3200);
+          setTimeout(() => setAchievementToast(null), 2400);
         }
 
         setCookiePulse(true);
         setTimeout(() => setCookiePulse(false), 80);
-        spawnSenbeiParticles(senbeiEarned, droppedRare?.emoji);
+        spawnEggCoins(coinsEarned);
+
+        // When bonus (buff or fever) is active, coins also rain from the background sky!
+        const isBonusActive =
+          buffsRef.current.length > 0 ||
+          getComboMultiplier(nextCombo, stateRef.current) >= 5;
+        if (isBonusActive) {
+          spawnSkyRain('coin', result === 'complete' ? 4 : 2);
+        }
+
+        const eggDamage = result === 'complete' ? 4 : 1;
+        const nextEggProg = (stateRef.current.eggProgress || 0) + eggDamage;
+        const curEggTarget = stateRef.current.eggTarget || 30;
+        let hatchReward: { card: CardDef; bonusCoins: number; bonusCookies: number } | null = null;
+        if (nextEggProg >= curEggTarget) {
+          hatchReward = triggerEggHatch((stateRef.current.eggsHatched || 0) + 1, pps);
+        }
 
         setState((prev) => {
-          const nextRare = droppedRare
-            ? {
-                ...(prev.rareSenbei || {}),
-                [droppedRare.id]: ((prev.rareSenbei || {})[droppedRare.id] || 0) + 1,
-              }
-            : prev.rareSenbei || {};
+          const nextGems = { ...(prev.collectedGems || {}) };
+          if (droppedGem) {
+            nextGems[droppedGem.id] = (nextGems[droppedGem.id] || 0) + 1;
+          }
+          const nextCards = { ...(prev.collectedCards || {}) };
+          if (hatchReward) {
+            nextCards[hatchReward.card.id] = (nextCards[hatchReward.card.id] || 0) + 1;
+          }
+
+          const prog = (prev.eggProgress || 0) + eggDamage;
+          const target = prev.eggTarget || 30;
+          const hatched = prog >= target;
+          const nextHatched = (prev.eggsHatched || 0) + (hatched ? 1 : 0);
 
           return {
             ...prev,
-            cookies: prev.cookies + totalGained,
-            totalCookiesRun: prev.totalCookiesRun + totalGained,
-            totalCookiesAllTime: prev.totalCookiesAllTime + totalGained,
-            senbeiCount: (prev.senbeiCount || 0) + senbeiEarned,
-            rareSenbei: nextRare,
+            cookies: prev.cookies + totalGained + (hatchReward?.bonusCookies ?? 0),
+            totalCookiesRun: prev.totalCookiesRun + totalGained + (hatchReward?.bonusCookies ?? 0),
+            totalCookiesAllTime: prev.totalCookiesAllTime + totalGained + (hatchReward?.bonusCookies ?? 0),
+            coinCount: (prev.coinCount || 0) + coinsEarned + (hatchReward?.bonusCoins ?? 0),
+            eggProgress: hatched ? 0 : prog,
+            eggTarget: hatched ? getNextEggTarget(nextHatched) : target,
+            eggsHatched: nextHatched,
+            collectedGems: nextGems,
+            collectedCards: nextCards,
             totalKeystrokes: prev.totalKeystrokes + 1,
             totalWordsCompleted: prev.totalWordsCompleted + (result === 'complete' ? 1 : 0),
             currentCombo: nextCombo,
@@ -459,7 +634,7 @@ export function useGameEngine() {
         }));
       }
     },
-    [addFloatingText, currentWord.id, spawnSenbeiParticles, triggerGoldenEffect]
+    [addFloatingText, currentWord.id, spawnEggCoins, spawnSkyRain, triggerEggHatch, triggerGoldenEffect]
   );
 
   const buyBuilding = useCallback((buildingId: string, amount: number) => {
@@ -523,8 +698,9 @@ export function useGameEngine() {
     setState((prev) => ({
       ...INITIAL_STATE,
       totalCookiesAllTime: prev.totalCookiesAllTime,
-      senbeiCount: prev.senbeiCount,
-      rareSenbei: prev.rareSenbei,
+      coinCount: prev.coinCount,
+      collectedGems: prev.collectedGems,
+      collectedCards: prev.collectedCards,
       totalKeystrokes: prev.totalKeystrokes,
       totalMisses: prev.totalMisses,
       totalWordsCompleted: prev.totalWordsCompleted,
@@ -583,7 +759,9 @@ export function useGameEngine() {
     state,
     buffs,
     floatingTexts,
-    senbeiParticles,
+    eggCoins,
+    shellShards,
+    skyRain,
     currentWord,
     typingSession: sessionRef.current,
     typingRevision,
@@ -592,6 +770,8 @@ export function useGameEngine() {
     achievementToast,
     goldenEvent,
     currentKps,
+    haloOpacity,
+    justHatchedInfo,
     totalPps,
     clickPower,
     handleKeyInput,

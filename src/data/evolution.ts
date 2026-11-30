@@ -1,4 +1,4 @@
-export interface SenbeiEvolutionStage {
+export interface EvolutionStage {
   id: string;
   level: number;
   name: string;
@@ -8,57 +8,57 @@ export interface SenbeiEvolutionStage {
   auraClass: string;
 }
 
-export const SENBEI_EVOLUTIONS: SenbeiEvolutionStage[] = [
+export const SENBEI_EVOLUTIONS: EvolutionStage[] = [
   {
-    id: 'shoyu',
+    id: 'egg_intact',
     level: 1,
-    name: '素朴なしょうゆ煎餅',
-    title: 'Lv.1 焼きたてしょうゆ煎餅',
+    name: '普通の卵',
+    title: 'Lv.1 どこにでもある普通の卵',
     minCookies: 0,
-    image: '/assets/senbei-1.png',
+    image: '/assets/egg-1.png',
     auraClass: 'stage-tired',
   },
   {
-    id: 'nori',
+    id: 'egg_crack_1',
     level: 2,
-    name: '特選・黒海苔ごま煎餅',
-    title: 'Lv.2 気合の海苔巻き煎餅',
+    name: 'ヒビ割れ始めた卵',
+    title: 'Lv.2 ピキッ…何かが目覚める！',
     minCookies: 1000,
-    image: '/assets/senbei-2.png',
+    image: '/assets/egg-1.png',
     auraClass: 'stage-spirited',
   },
   {
-    id: 'golden',
+    id: 'egg_crack_2',
     level: 3,
-    name: '黄金ざらめ煎餅',
-    title: 'Lv.3 黄金に輝く伝説の煎餅',
+    name: '臨界・光漏れの卵',
+    title: 'Lv.3 まばゆい光が漏れ出す！！',
     minCookies: 50000,
-    image: '/assets/senbei-3.png',
+    image: '/assets/egg-1.png',
     auraClass: 'stage-golden',
   },
   {
-    id: 'diamond',
+    id: 'egg_hatched_babaa',
     level: 4,
-    name: '雷神ダイヤモンド煎餅',
-    title: 'Lv.4 限界突破・超硬質煎餅',
+    name: '聖卵孵化！降臨ババア',
+    title: 'Lv.4 卵が割れてババア降臨！！',
     minCookies: 1000000,
-    image: '/assets/senbei-4.png',
+    image: '/assets/egg-4.png',
     auraClass: 'stage-awakened',
   },
   {
-    id: 'cosmic',
+    id: 'egg_deity_babaa',
     level: 5,
-    name: '宇宙ビッグバン神煎餅',
-    title: 'Lv.5 銀河を創りし究極煎餅',
+    name: '大天使・宇宙神ババア',
+    title: 'Lv.5 万物を統べる究極ババア',
     minCookies: 100000000,
-    image: '/assets/senbei-5.png',
+    image: '/assets/egg-5.png',
     auraClass: 'stage-cosmic',
   },
 ];
 
 export function getSenbeiEvolution(totalCookiesRun: number): {
-  current: SenbeiEvolutionStage;
-  next: SenbeiEvolutionStage | null;
+  current: EvolutionStage;
+  next: EvolutionStage | null;
   progressPercent: number;
 } {
   let currentIndex = 0;

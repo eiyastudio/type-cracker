@@ -61,21 +61,48 @@ export interface FloatingText {
   isBig?: boolean;
 }
 
-export interface SenbeiParticle {
+export interface EggCoinParticle {
   id: number;
-  emoji: string;
+  startX: number;
+  startY: number;
+  dx: number;
+  peakY: number;
+  endY: number;
+  scale: number;
+  duration: number;
+}
+
+export interface ShellShard {
+  id: number;
   dx: number;
   dy: number;
   rot: number;
-  isRare: boolean;
+  size: number;
+}
+
+export interface SkyRainItem {
+  id: number;
+  kind: 'coin' | 'gem';
+  color?: string;
+  highlightColor?: string;
+  x: number;
+  duration: number;
+  scale: number;
 }
 
 export interface GameState {
   cookies: number;
   totalCookiesRun: number;
   totalCookiesAllTime: number;
-  senbeiCount: number;
-  rareSenbei: Record<string, number>;
+  coinCount: number;
+  eggProgress: number;
+  eggTarget: number;
+  eggsHatched: number;
+  collectedGems: Record<string, number>;
+  collectedCards: Record<string, number>;
+  collectedBills?: Record<string, number>;
+  senbeiCount?: number;
+  rareSenbei?: Record<string, number>;
   totalKeystrokes: number;
   totalMisses: number;
   totalWordsCompleted: number;

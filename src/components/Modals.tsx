@@ -1,11 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ACHIEVEMENTS } from '../data/achievements';
-import { RARE_SENBEI } from '../data/senbei';
+import { CARDS } from '../data/cards';
+import { GEMS } from '../data/gems';
 import { formatNumber } from '../engine/format';
-import { getSenbeiBonusMultiplier, getTotalPotentialPrestigeChips } from '../engine/gameMath';
+import {
+  getCardBonusMultiplier,
+  getGemBonusMultiplier,
+  getTotalPotentialPrestigeChips,
+} from '../engine/gameMath';
 import { GameState } from '../types/game';
+import { GemSvg } from './GemIcon';
+import { TradingCard } from './TradingCard';
 
-export type ActiveModalType = 'achievements' | 'senbei' | 'stats' | 'prestige' | 'settings' | null;
+export type ActiveModalType =
+  | 'achievements'
+  | 'cards'
+  | 'gems'
+  | 'stats'
+  | 'prestige'
+  | 'settings'
+  | null;
 
 interface ModalsProps {
   activeModal: ActiveModalType;
@@ -64,8 +78,10 @@ export const Modals: React.FC<ModalsProps> = ({
 
   const totalPotential = getTotalPotentialPrestigeChips(state.totalCookiesAllTime);
   const pendingChips = Math.max(0, totalPotential - state.prestigeChips);
-  const rareKinds = RARE_SENBEI.filter((s) => (state.rareSenbei?.[s.id] || 0) > 0).length;
-  const senbeiBonusPct = Math.round((getSenbeiBonusMultiplier(state) - 1) * 100);
+  const collectedKinds = GEMS.filter((g) => (state.collectedGems?.[g.id] || 0) > 0).length;
+  const gemBonusPct = Math.round((getGemBonusMultiplier(state) - 1) * 100);
+  const collectedCardKinds = CARDS.filter((c) => (state.collectedCards?.[c.id] || 0) > 0).length;
+  const cardBonusPct = Math.round((getCardBonusMultiplier(state) - 1) * 100);
 
   return (
     <dialog
@@ -77,7 +93,8 @@ export const Modals: React.FC<ModalsProps> = ({
       <div className="dialog-header">
         <h1 id="modal-title" className="dialog-title">
           {activeModal === 'achievements' && `🏆 実績 (${state.achievements.length}/${ACHIEVEMENTS.length})`}
-          {activeModal === 'senbei' && `🍘 レア煎餅図鑑 (${rareKinds}/${RARE_SENBEI.length})`}
+          {activeModal === 'cards' && `🃏 ババア＆モンスターカード図鑑 (${collectedCardKinds}/${CARDS.length})`}
+          {activeModal === 'gems' && `💎 神秘の宝石図鑑 (${collectedKinds}/${GEMS.length})`}
           {activeModal === 'stats' && '📊 統計データ'}
           {activeModal === 'prestige' && '🕊️ 転生（昇天）システム'}
           {activeModal === 'settings' && '⚙️ 設定・セーブ管理'}
@@ -112,26 +129,60 @@ export const Modals: React.FC<ModalsProps> = ({
           </>
         )}
 
-        {activeModal === 'senbei' && (
+        {activeModal === 'cards' && (
           <>
             <p className="dialog-desc">
-              タイピングするとババアから煎餅が生産され、たまにレア煎餅が出現します！
-              レア煎餅を集めると全生産量アップ（現在ボーナス: <strong>+{senbeiBonusPct}%</strong> / 焼いた煎餅: <strong>{formatNumber(state.senbeiCount || 0)}枚</strong>）
+              卵を割ると中からババアやモンスターのカードが出現！
+              カードを集めると全生産量アップ（現在ボーナス: <strong>+{cardBonusPct}%</strong> / 割った卵: <strong>{state.eggsHatched || 0}個</strong>）
+            </p>
+            <div className="cards-grid">
+              {CARDS.map((card) => {
+                const count = state.collectedCards?.[card.id] || 0;
+                return (
+                  <TradingCard
+                    key={card.id}
+                    card={card}
+                    count={count}
+                    locked={count === 0}
+                  />
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {activeModal === 'gems' && (
+          <>
+            <p className="dialog-desc">
+              タイピングすると卵から金貨が飛び出し、たまに神秘の宝石が宇宙から降ってきます！
+              宝石を集めると全生産量アップ（現在ボーナス: <strong>+{gemBonusPct}%</strong> / 所持金貨: <strong>{formatNumber(state.coinCount || 0)}枚</strong>）
             </p>
             <div className="achievements-grid">
-              {RARE_SENBEI.map((s) => {
-                const count = state.rareSenbei?.[s.id] || 0;
+              {GEMS.map((gem) => {
+                const count = state.collectedGems?.[gem.id] || 0;
                 const unlocked = count > 0;
                 return (
-                  <div key={s.id} className={`ach-card ${unlocked ? 'unlocked' : 'locked'}`}>
-                    <div className="ach-icon">{unlocked ? s.emoji : '🍘'}</div>
+                  <div
+                    key={gem.id}
+                    className={`ach-card gem-card ${unlocked ? 'unlocked' : 'locked'}`}
+                    style={{ borderColor: unlocked ? gem.color : undefined }}
+                  >
+                    <div className="ach-icon">
+                      {unlocked ? (
+                        <GemSvg color={gem.color} highlightColor={gem.highlightColor} size={36} />
+                      ) : (
+                        <GemSvg color="#374151" highlightColor="#6b7280" size={36} />
+                      )}
+                    </div>
                     <div className="ach-info">
                       <div className="ach-name">
-                        {unlocked ? `${s.name} [${s.rarity}]` : `？？？ [${s.rarity}]`}
+                        {unlocked ? `${gem.name} [${gem.rarity}]` : `？？？ [${gem.rarity}]`}
                         {unlocked && <span className="senbei-count-pill"> ×{count}</span>}
                       </div>
                       <div className="ach-desc">
-                        {unlocked ? `${s.description} (初回+${s.bonusPercent}% / 重複+1%)` : 'タイピングでドロップ！'}
+                        {unlocked
+                          ? `${gem.description} (初回+${gem.bonusPercent}% / 重複+1%)`
+                          : 'タイピングで空から降ってくる！'}
                       </div>
                     </div>
                   </div>

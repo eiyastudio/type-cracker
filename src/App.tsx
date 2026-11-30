@@ -13,7 +13,9 @@ export function App() {
     state,
     buffs,
     floatingTexts,
-    senbeiParticles,
+    eggCoins,
+    shellShards,
+    skyRain,
     currentWord,
     typingSession,
     typingRevision,
@@ -22,6 +24,8 @@ export function App() {
     achievementToast,
     goldenEvent,
     currentKps,
+    haloOpacity,
+    justHatchedInfo,
     totalPps,
     clickPower,
     handleKeyInput,
@@ -72,8 +76,11 @@ export function App() {
           <span className="brand-sub">〜伝説の煎餅とお助けババア〜</span>
         </div>
         <nav className="top-nav-actions" aria-label="ゲームメニュー">
-          <button type="button" className="nav-btn" onClick={() => setActiveModal('senbei')}>
-            🍘 煎餅図鑑
+          <button type="button" className="nav-btn" onClick={() => setActiveModal('cards')}>
+            🃏 カード図鑑
+          </button>
+          <button type="button" className="nav-btn" onClick={() => setActiveModal('gems')}>
+            💎 宝石図鑑
           </button>
           <button type="button" className="nav-btn" onClick={() => setActiveModal('achievements')}>
             <Award size={16} /> 実績 ({state.achievements.length})
@@ -104,8 +111,11 @@ export function App() {
           totalPps={totalPps}
           clickPower={clickPower}
           currentKps={currentKps}
+          haloOpacity={haloOpacity}
+          justHatchedInfo={justHatchedInfo}
           buffs={buffs}
-          senbeiParticles={senbeiParticles}
+          eggCoins={eggCoins}
+          shellShards={shellShards}
           cookiePulse={cookiePulse}
           currentWord={currentWord}
           typingSession={typingSession}
@@ -128,6 +138,7 @@ export function App() {
 
       <FloatingEffects
         items={floatingTexts}
+        skyRain={skyRain}
         isFever={isFever}
         reducedFx={state.reducedFx}
         achievementToast={achievementToast}
