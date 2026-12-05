@@ -25,7 +25,7 @@
 1. **ドキュメント同期**: `docs/specs/architecture.md` と `docs/journal.md` を最新状態に更新する。
 2. **ビルド検証**: `source ~/.zshrc && npm run build` を実行し、TypeScript（`tsc -b`）および Vite PWA ビルドがエラーなく通ることを確認する。
 3. **Git コミット & プッシュ**:
-   - リモート `origin`（`git@github.com:eiyastudio/type-cracker.git`）へ変更をコミット・プッシュする。
+   - リモート `origin`（`git@github-eiyastudio:eiyastudio/type-cracker.git`）へ変更をコミット・プッシュする。
 4. **常駐プロセスの停止（フォルダ移動・リネーム時）**:
    - 稼働中の開発サーバー（`npm run dev` / ポート `17850`）を停止してからフォルダをリネーム・移動する。
 5. **引き継ぎプロンプトの生成**:

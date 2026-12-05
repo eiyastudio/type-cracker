@@ -3,7 +3,7 @@
 ## 1. 概要
 Cookie Clicker のインフレ＆自動生産システムに、高速タイピング入力・卵割りギミック・3D演出を融合させた PCブラウザ / PWA ゲーム。
 完全オフライン動作（`localStorage` 永続化）、広告ゼロ、外部通信ゼロで安全に遊べる。
-- リポジトリ: `git@github.com:eiyastudio/type-cracker.git`
+- リポジトリ: `git@github-eiyastudio:eiyastudio/type-cracker.git`
 - ローカル開発ポート: `17850`（[vite.config.ts](file:///Users/t-nagaoka/Workspace/eiya/type-clicker/vite.config.ts)）
 
 ## 2. ビジュアルテーマ・配色

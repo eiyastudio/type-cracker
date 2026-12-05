@@ -9,7 +9,7 @@
 - **内容**:
   - プロジェクトの継続的運用ルールとして [rule.md](file:///Users/t-nagaoka/Workspace/eiya/type-clicker/rule.md) を新設（変更ごとの仕様更新・日誌記録・引き継ぎ手順・ビルド検証を定義）。
   - [docs/specs/architecture.md](file:///Users/t-nagaoka/Workspace/eiya/type-clicker/docs/specs/architecture.md) を初期版から現在の実装仕様へ全面更新。
-  - リモートリポジトリ `git@github.com:eiyastudio/type-cracker.git` へのプッシュ準備。
+  - リモートリポジトリ `git@github-eiyastudio:eiyastudio/type-cracker.git` へのプッシュ設定・初回プッシュ。
 
 ### 3Dコインの質感・サイズ・厚み改善
 - **内容**:
