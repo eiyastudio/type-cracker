@@ -43,3 +43,6 @@ Cookie Clicker のインフレ＆自動生産システムに、高速タイピ�
 
 ### 4.3 宝石システム（[gems.ts](file:///Users/t-nagaoka/Workspace/eiya/type-clicker/src/data/gems.ts) / [GemIcon.tsx](file:///Users/t-nagaoka/Workspace/eiya/type-clicker/src/components/GemIcon.tsx)）
 N〜GOD まで全10種類の宝石が存在し、それぞれコイン換算価値（`coinValue`: 100〜50,000）と恒久生産ボーナス（`bonusPercent`: +2%〜+100%）を持つ。
+
+### 4.4 ババア＆モンスターカード図鑑（[cards.ts](file:///Users/t-nagaoka/Workspace/eiya/type-clicker/src/data/cards.ts) / [TradingCard.tsx](file:///Users/t-nagaoka/Workspace/eiya/type-clicker/src/components/TradingCard.tsx)）
+宝箱などから入手できるトレーディングカード（N / R / SR / SSR / UR、全12種類）。各カードは `ATK` / `SPD` / `bonusPercent`（+5%〜+120%）を持つ。

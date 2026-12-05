@@ -5,6 +5,12 @@
 ---
 
 ## 2026-12-05
+### トレーディングカード5種類追加（全12種類へ拡張）
+- **内容**:
+  - お子さん向けにコレクションの楽しさを広げるため、新規カードイラスト5枚を生成・追加（`キーボード踏みネコ` [N]、`爆走スケボーババア` [R]、`アメジスト・タマゴゴーレム` [R]、`銀河DJババア` [SR]、`星屑のフェニックス` [SSR]）。
+- **変更ファイル**: `src/data/cards.ts`, `public/assets/monster-cat.png`, `public/assets/babaa-skate.png`, `public/assets/monster-golem.png`, `public/assets/babaa-dj.png`, `public/assets/monster-phoenix.png`, `docs/specs/architecture.md`
+- **検証**: `source ~/.zshrc && npm run build` 成功
+
 ### ルール整備・仕様書更新・作業日誌導入
 - **内容**:
   - プロジェクトの継続的運用ルールとして [rule.md](file:///Users/t-nagaoka/Workspace/eiya/type-clicker/rule.md) を新設（変更ごとの仕様更新・日誌記録・引き継ぎ手順・ビルド検証を定義）。
