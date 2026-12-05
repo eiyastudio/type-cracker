@@ -112,7 +112,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   </div>
                   <div className="building-cost-row">
                     <span className={`building-cost ${canAfford ? 'ok' : 'ng'}`}>
-                      🍪 {formatNumber(cost)}
+                      🪙 {formatNumber(cost)}
                     </span>
                     <span className="building-pps">
                       +{formatPps(singlePps)}/s {owned > 0 && `(計 ${formatPps(singlePps * owned)}/s)`}

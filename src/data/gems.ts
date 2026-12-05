@@ -6,6 +6,7 @@ export interface GemDef {
   color: string;
   highlightColor: string;
   description: string;
+  coinValue: number;
   bonusPercent: number;
   weight: number;
 }
@@ -19,6 +20,7 @@ export const GEMS: GemDef[] = [
     color: '#f59e0b',
     highlightColor: '#fef3c7',
     description: '黄金色の樹液が長い時を経て固まった神秘の石。',
+    coinValue: 100,
     bonusPercent: 2,
     weight: 42,
   },
@@ -30,6 +32,7 @@ export const GEMS: GemDef[] = [
     color: '#84cc16',
     highlightColor: '#ecfccb',
     description: '太陽の光を浴びるとひときわ鮮やかに輝く若葉の宝石。',
+    coinValue: 150,
     bonusPercent: 3,
     weight: 36,
   },
@@ -41,6 +44,7 @@ export const GEMS: GemDef[] = [
     color: '#06b6d4',
     highlightColor: '#cffafe',
     description: '透き通る海のように心が洗われる水色の宝石。',
+    coinValue: 300,
     bonusPercent: 5,
     weight: 26,
   },
@@ -52,6 +56,7 @@ export const GEMS: GemDef[] = [
     color: '#a855f7',
     highlightColor: '#f3e8ff',
     description: '宇宙の夜空を閉じ込めたような気高い紫の宝石。',
+    coinValue: 500,
     bonusPercent: 7,
     weight: 20,
   },
@@ -63,6 +68,7 @@ export const GEMS: GemDef[] = [
     color: '#10b981',
     highlightColor: '#d1fae5',
     description: '指先の動きが冴えわたると伝えられる深い緑の宝石。',
+    coinValue: 800,
     bonusPercent: 10,
     weight: 15,
   },
@@ -74,6 +80,7 @@ export const GEMS: GemDef[] = [
     color: '#3b82f6',
     highlightColor: '#dbeafe',
     description: 'どこまでも澄み渡る空の力を宿した気高き青の宝石。',
+    coinValue: 1500,
     bonusPercent: 15,
     weight: 10,
   },
@@ -85,6 +92,7 @@ export const GEMS: GemDef[] = [
     color: '#ef4444',
     highlightColor: '#fee2e2',
     description: '燃えるような闘志とコンボを呼ぶ真紅の宝石。',
+    coinValue: 2500,
     bonusPercent: 20,
     weight: 7,
   },
@@ -96,6 +104,7 @@ export const GEMS: GemDef[] = [
     color: '#ec4899',
     highlightColor: '#fce7f3',
     description: '何万個にひとつしか見つからない幻の桜色ダイヤモンド。',
+    coinValue: 5000,
     bonusPercent: 35,
     weight: 4,
   },
@@ -107,6 +116,7 @@ export const GEMS: GemDef[] = [
     color: '#6366f1',
     highlightColor: '#e0e7ff',
     description: '見る角度によって七色の宇宙が浮かび上がる奇跡の宝石。',
+    coinValue: 10000,
     bonusPercent: 50,
     weight: 2,
   },
@@ -118,6 +128,7 @@ export const GEMS: GemDef[] = [
     color: '#fbbf24',
     highlightColor: '#ffffff',
     description: 'すべての光を束ねて輝く、神の卵から生まれた究極の宝石。',
+    coinValue: 50000,
     bonusPercent: 100,
     weight: 1,
   },

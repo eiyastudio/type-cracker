@@ -3,6 +3,10 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  server: {
+    port: 17850,
+    strictPort: true,
+  },
   plugins: [
     react(),
     VitePWA({
@@ -12,8 +16,8 @@ export default defineConfig({
         name: '爆速タイプクリッカー 〜ババアと伝説のキーボード〜',
         short_name: '爆速タイパー',
         description: '広告ゼロ・脳汁全開のCookie Clicker風高速タイピングゲーム！',
-        theme_color: '#1a110b',
-        background_color: '#1a110b',
+        theme_color: '#06040d',
+        background_color: '#06040d',
         display: 'standalone',
         icons: [
           {

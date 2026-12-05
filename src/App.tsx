@@ -27,6 +27,10 @@ export function App() {
     currentKps,
     haloOpacity,
     justHatchedInfo,
+    sessionEggsDone,
+    sessionSummary,
+    startNextSession,
+    setSessionTargetCount,
     totalPps,
     clickPower,
     handleKeyInput,
@@ -35,7 +39,6 @@ export function App() {
     triggerGoldenEffect,
     buyBuilding,
     buyUpgrade,
-    changeCategory,
     skipWord,
     ascend,
     toggleSound,
@@ -50,7 +53,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (activeModal) return;
+      if (activeModal || sessionSummary) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
         return;
@@ -67,7 +70,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeModal, handleKeyInput]);
+  }, [activeModal, sessionSummary, handleKeyInput]);
 
   const isFever = getComboMultiplier(state.currentCombo, state) >= 5;
 
@@ -81,8 +84,14 @@ export function App() {
         <nav className="top-nav-actions" aria-label="ゲームメニュー">
           <button
             type="button"
-            className={`nav-btn chest-nav-btn ${(state.keyCount || 0) > 0 ? 'has-keys' : ''}`}
+            disabled={!sessionSummary}
+            className={`nav-btn chest-nav-btn ${sessionSummary && (state.keyCount || 0) > 0 ? 'has-keys' : ''}`}
             onClick={() => setActiveModal('chest')}
+            title={
+              sessionSummary
+                ? '宝箱を開ける'
+                : '鍵は25問ごとのインターバル（休憩）中にだけ使えます！'
+            }
           >
             🧰 宝箱 (🗝️ {state.keyCount || 0})
           </button>
@@ -123,6 +132,7 @@ export function App() {
           currentKps={currentKps}
           haloOpacity={haloOpacity}
           justHatchedInfo={justHatchedInfo}
+          sessionEggsDone={sessionEggsDone}
           buffs={buffs}
           shellShards={shellShards}
           eggCenterRef={eggCenterRef}
@@ -132,7 +142,6 @@ export function App() {
           typingRevision={typingRevision}
           missShake={missShake}
           onCookieClick={(e) => handleManualCookieClick(e.clientX, e.clientY)}
-          onChangeCategory={changeCategory}
           onSkipWord={skipWord}
         />
 
@@ -147,6 +156,15 @@ export function App() {
       <WebGpuCoinsCanvas
         eggCoins={eggCoins}
         skyRain={skyRain}
+        hatchedPrize={
+          justHatchedInfo
+            ? {
+                id: justHatchedInfo.id,
+                prizeType: justHatchedInfo.prizeType,
+                gemColor: justHatchedInfo.gemColor,
+              }
+            : null
+        }
         eggCenterRef={eggCenterRef}
       />
 
@@ -154,16 +172,24 @@ export function App() {
 
       <FloatingEffects
         items={floatingTexts}
-        skyRain={skyRain}
         isFever={isFever}
         reducedFx={state.reducedFx}
         achievementToast={achievementToast}
       />
 
       <Modals
-        activeModal={activeModal}
-        onClose={() => setActiveModal(null)}
+        activeModal={sessionSummary ? 'interval' : activeModal}
+        onClose={() => {
+          if (sessionSummary) {
+            startNextSession();
+          } else {
+            setActiveModal(null);
+          }
+        }}
         state={state}
+        sessionSummary={sessionSummary}
+        onStartNextSession={startNextSession}
+        onSetSessionTarget={setSessionTargetCount}
         onOpenChest={openTreasureChest}
         onAscend={ascend}
         onToggleSound={toggleSound}

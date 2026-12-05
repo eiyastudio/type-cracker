@@ -1,13 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { SkipForward } from 'lucide-react';
 import { EGG_RARITIES } from '../data/eggs';
-import { NEWS_TICKER } from '../data/news';
 import { CATEGORY_LABELS } from '../data/words';
 import { formatNumber, formatPps } from '../engine/format';
 import { getComboMultiplier, getMaxComboCap } from '../engine/gameMath';
 import { TypingSession } from '../engine/romaji';
-import { IS_LOCALHOST } from '../hooks/useGameEngine';
-import { ActiveBuff, GameState, ShellShard, WordCategory, WordItem } from '../types/game';
+import { IS_LOCALHOST, SESSION_EGGS_TARGET } from '../hooks/useGameEngine';
+import { ActiveBuff, GameState, ShellShard, WordItem } from '../types/game';
 import { GoldCoinSvg } from './GemIcon';
 
 const SHARD_POLYGONS = [
@@ -24,10 +23,14 @@ interface MainStageProps {
   currentKps: number;
   haloOpacity: number;
   justHatchedInfo: {
+    id: number;
+    prizeType: 'coin' | 'gem' | 'key';
+    gemColor?: string;
     bonusCoins: number;
     gotKey: boolean;
     rewardText: string;
   } | null;
+  sessionEggsDone: number;
   buffs: ActiveBuff[];
   shellShards: ShellShard[];
   eggCenterRef: React.RefObject<HTMLButtonElement | null>;
@@ -37,7 +40,6 @@ interface MainStageProps {
   typingRevision: number;
   missShake: boolean;
   onCookieClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  onChangeCategory: (cat: WordCategory) => void;
   onSkipWord: () => void;
 }
 
@@ -48,6 +50,7 @@ export const MainStage: React.FC<MainStageProps> = ({
   currentKps,
   haloOpacity,
   justHatchedInfo,
+  sessionEggsDone,
   buffs,
   shellShards,
   eggCenterRef,
@@ -57,18 +60,8 @@ export const MainStage: React.FC<MainStageProps> = ({
   typingRevision,
   missShake,
   onCookieClick,
-  onChangeCategory,
   onSkipWord,
 }) => {
-  const [newsIndex, setNewsIndex] = useState(0);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNewsIndex((i) => (i + 1) % NEWS_TICKER.length);
-    }, 8000);
-    return () => clearInterval(timer);
-  }, []);
-
   void typingRevision;
   const typed = typingSession.typedRomaji;
   const remaining = typingSession.remainingRomajiGuide;
@@ -90,36 +83,32 @@ export const MainStage: React.FC<MainStageProps> = ({
   const crackLevel =
     isHatchedReveal || eggProgress === 0
       ? 0
-      : hatchRatio >= 0.65
-        ? 3
-        : hatchRatio >= 0.3
-          ? 2
-          : 1;
+      : hatchRatio >= 0.75
+        ? 4
+        : hatchRatio >= 0.5
+          ? 3
+          : hatchRatio >= 0.25
+            ? 2
+            : 1;
+  const isAboutToBreak = crackLevel >= 4;
   const crackGlow = !isHatchedReveal && hatchRatio >= 0.5 ? (hatchRatio - 0.5) * 2 : 0;
 
   const auraStageClass = isHatchedReveal ? 'stage-golden' : eggRarity.auraClass;
 
   return (
     <main className="main-stage">
-      {/* Top News Ticker */}
-      <div className="news-ticker" aria-live="polite">
-        <span className="news-tag">珍NEWS</span>
-        <span className="news-text">{NEWS_TICKER[newsIndex]}</span>
-        {state.prestigeChips > 0 && (
-          <span className="prestige-pill">
-            👑 キートップ ×{state.prestigeChips} (+{state.prestigeChips * 10}%)
-          </span>
-        )}
-      </div>
-
-      {/* Top HUD: Score & Combo */}
+      {/* Top HUD: Unified Gold Coins & Combo */}
       <div className="hud-bar">
         <div className="score-card-compact">
-          <div className="score-main">{formatNumber(state.cookies)} <span className="score-unit-inline">タイプ魂</span></div>
+          <div className="score-main score-main-coins">
+            <GoldCoinSvg size={28} />
+            <span>{formatNumber(state.cookies)}</span>
+            <span className="score-unit-inline">金貨</span>
+          </div>
           <div className="score-sub-row">
             <span>毎秒: <strong>{formatPps(totalPps)}</strong></span>
             <span>1打鍵: <strong>{formatNumber(clickPower)}</strong></span>
-            <span>速度: <strong>{currentKps.toFixed(1)}</strong> 打鍵/秒</span>
+            <span>速度: <strong>{currentKps.toFixed(1)}</strong>/s</span>
           </div>
         </div>
 
@@ -134,10 +123,6 @@ export const MainStage: React.FC<MainStageProps> = ({
           </div>
           <div className="combo-bar-track">
             <div className="combo-bar-fill" style={{ width: `${comboProgress}%` }} />
-          </div>
-          <div className="kps-row">
-            <span>最高コンボ: <strong>{state.maxCombo}</strong></span>
-            <span>最高速度: <strong>{state.maxKps.toFixed(1)}</strong>/s</span>
           </div>
         </div>
       </div>
@@ -167,13 +152,15 @@ export const MainStage: React.FC<MainStageProps> = ({
         <div className="evolution-badge-row">
           <span className="evolution-level-badge">
             {isHatchedReveal
-              ? justHatchedInfo?.gotKey
+              ? justHatchedInfo?.prizeType === 'key'
                 ? '🥚💥 大当たり！🗝️鍵ゲット！！'
-                : '🥚💥 金貨大爆発！！'
+                : justHatchedInfo?.prizeType === 'gem'
+                  ? '🥚💥 3D宝石出現！！'
+                  : '🥚💥 ババアコイン出現！！'
               : `${eggRarity.badge} (割った数: ${eggsHatched})`}
           </span>
           <span className="senbei-counter-badge">
-            <GoldCoinSvg size={16} /> 金貨: <strong>{formatNumber(state.coinCount || 0)}</strong> 枚
+            🥚 今回の卵: <strong>{sessionEggsDone} / {state.sessionTarget || SESSION_EGGS_TARGET}</strong> 個
           </span>
         </div>
 
@@ -250,41 +237,77 @@ export const MainStage: React.FC<MainStageProps> = ({
           <button
             ref={eggCenterRef}
             type="button"
-            className={`big-cookie-btn ${auraStageClass} ${cookiePulse ? 'is-pulsing' : ''} ${isFever ? 'is-fever' : ''} ${!IS_LOCALHOST ? 'no-click-cursor' : ''}`}
-            onClick={IS_LOCALHOST ? onCookieClick : undefined}
-            aria-label={IS_LOCALHOST ? '卵を叩く（localhost検証用）' : '神秘の卵'}
+            className={`big-cookie-btn ${auraStageClass} ${cookiePulse ? 'is-pulsing' : ''} ${isFever ? 'is-fever' : ''} ${!IS_LOCALHOST || isHatchedReveal ? 'no-click-cursor' : ''}`}
+            onClick={IS_LOCALHOST && !isHatchedReveal ? onCookieClick : undefined}
+            aria-label={IS_LOCALHOST && !isHatchedReveal ? '卵を叩く（localhost検証用）' : '神秘の卵'}
           >
-            {isHatchedReveal && justHatchedInfo?.gotKey ? (
-              <div className="hatched-prize-reveal">
-                <span className="hatched-key-solo" aria-label="宝箱の鍵ゲット">🗝️</span>
-              </div>
+            {isHatchedReveal ? (
+              justHatchedInfo?.prizeType === 'key' ? (
+                <div className="hatched-prize-reveal">
+                  <span className="hatched-key-solo" aria-label="宝箱の鍵ゲット">🗝️</span>
+                </div>
+              ) : (
+                /* 3D Coin / 3D Gem floats in the WebGpuCoinsCanvas right here! */
+                <div className="hatched-prize-reveal" aria-hidden="true" />
+              )
             ) : (
               <>
                 <img
                   src="/assets/egg-1.png"
                   alt={eggRarity.name}
-                  className={`big-cookie-img ${eggRarity.eggCssClass}`}
+                  className={`big-cookie-img ${eggRarity.eggCssClass} ${isAboutToBreak ? 'is-about-to-break' : ''}`}
                   draggable={false}
                 />
                 {crackLevel > 0 && (
                   <div
-                    className="egg-crack-mask-layer"
+                    className={`egg-crack-mask-layer ${isAboutToBreak ? 'is-about-to-break' : ''}`}
                     aria-hidden="true"
                     style={{
                       filter:
                         crackGlow > 0
-                          ? `drop-shadow(0 0 ${4 + crackGlow * 8}px rgba(255, 212, 59, ${0.45 + crackGlow * 0.5}))`
+                          ? `drop-shadow(0 0 ${4 + crackGlow * 10}px rgba(253, 224, 71, ${0.5 + crackGlow * 0.5}))`
                           : undefined,
                     }}
                   >
                     {crackLevel >= 1 && (
-                      <img src="/assets/crack-1.png" alt="" className="egg-crack-img" draggable={false} />
+                      <img
+                        src="/assets/crack-2.png"
+                        alt=""
+                        className="egg-crack-img egg-crack-stage-1"
+                        draggable={false}
+                      />
                     )}
                     {crackLevel >= 2 && (
-                      <img src="/assets/crack-2.png" alt="" className="egg-crack-img" draggable={false} />
+                      <img
+                        src="/assets/crack-3.png"
+                        alt=""
+                        className="egg-crack-img egg-crack-stage-2"
+                        draggable={false}
+                      />
                     )}
                     {crackLevel >= 3 && (
-                      <img src="/assets/crack-3.png" alt="" className="egg-crack-img" draggable={false} />
+                      <img
+                        src="/assets/crack-1.png"
+                        alt=""
+                        className="egg-crack-img egg-crack-stage-3"
+                        draggable={false}
+                      />
+                    )}
+                    {crackLevel >= 4 && (
+                      <>
+                        <img
+                          src="/assets/crack-1.png"
+                          alt=""
+                          className="egg-crack-img egg-crack-stage-4a"
+                          draggable={false}
+                        />
+                        <img
+                          src="/assets/crack-3.png"
+                          alt=""
+                          className="egg-crack-img egg-crack-stage-4b"
+                          draggable={false}
+                        />
+                      </>
                     )}
                   </div>
                 )}
@@ -301,8 +324,8 @@ export const MainStage: React.FC<MainStageProps> = ({
           ) : (
             <>
               <div className="evolution-next-label">
-                卵が割れるまで: <strong>{eggProgress} / {eggTarget}</strong>（あと{' '}
-                {Math.max(0, eggTarget - eggProgress)} 回！）
+                卵が割れるまで: <strong>{eggProgress} / {eggTarget} 単語</strong>（あと{' '}
+                {Math.max(0, eggTarget - eggProgress)} 問！）
               </div>
               <div className="evolution-bar-track">
                 <div
@@ -317,22 +340,6 @@ export const MainStage: React.FC<MainStageProps> = ({
 
       {/* Bottom: Typing Problem Area */}
       <section className="typing-stage">
-        <div className="category-tabs" role="tablist" aria-label="お題ジャンル">
-          {(Object.keys(CATEGORY_LABELS) as WordCategory[]).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              role="tab"
-              aria-selected={state.selectedCategory === cat}
-              className={`category-tab ${state.selectedCategory === cat ? 'is-active' : ''}`}
-              onClick={() => onChangeCategory(cat)}
-              title={CATEGORY_LABELS[cat].desc}
-            >
-              {CATEGORY_LABELS[cat].name}
-            </button>
-          ))}
-        </div>
-
         <div className={`word-box ${missShake ? 'is-shake' : ''}`}>
           <div className="word-meta">
             <span className="word-badge">

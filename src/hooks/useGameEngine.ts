@@ -13,7 +13,6 @@ import {
   getBuildingCost,
   getComboMultiplier,
   getEffectiveClickPower,
-  getGoldenFrequencyMultiplier,
   getTotalPotentialPrestigeChips,
   getTotalPps,
 } from '../engine/gameMath';
@@ -23,11 +22,14 @@ import {
   EggCoinParticle,
   FloatingText,
   GameState,
+  SessionSummary,
   ShellShard,
   SkyRainItem,
   WordCategory,
   WordItem,
 } from '../types/game';
+
+export const SESSION_EGGS_TARGET = 3;
 
 const SAVE_KEY = 'type_clicker_save_v1';
 
@@ -43,8 +45,11 @@ const INITIAL_STATE: GameState = {
   keyCount: 0,
   currentEggRarity: 'normal',
   eggProgress: 0,
-  eggTarget: 30,
+  eggTarget: 5,
   eggsHatched: 0,
+  sessionTarget: SESSION_EGGS_TARGET,
+  bestSessionKps: 0,
+  sessionsCompleted: 0,
   collectedGems: {},
   collectedCards: {},
   totalKeystrokes: 0,
@@ -81,9 +86,19 @@ function loadSavedState(): GameState {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return INITIAL_STATE;
     const parsed = JSON.parse(raw) as Partial<GameState>;
+    const rarity = parsed.currentEggRarity ?? 'normal';
+    const expectedTarget = (EGG_RARITIES[rarity] ?? EGG_RARITIES.normal).targetWords;
+    const parsedTarget = parsed.sessionTarget;
+    const normalizedSessionTarget =
+      typeof parsedTarget === 'number' && parsedTarget >= 1 && parsedTarget <= 10
+        ? parsedTarget
+        : SESSION_EGGS_TARGET;
     return {
       ...INITIAL_STATE,
       ...parsed,
+      eggTarget: expectedTarget,
+      eggProgress: Math.min(parsed.eggProgress ?? 0, expectedTarget - 1),
+      sessionTarget: normalizedSessionTarget,
       buildings: parsed.buildings ?? {},
       collectedGems: parsed.collectedGems ?? {},
       collectedCards: parsed.collectedCards ?? {},
@@ -95,15 +110,13 @@ function loadSavedState(): GameState {
   }
 }
 
-function pickRandomWord(category: WordCategory, excludeId?: string): WordItem {
-  const pool = WORDS.filter((w) => w.category === category);
-  const candidates = pool.length > 1 ? pool.filter((w) => w.id !== excludeId) : pool;
+function pickRandomWord(_category: WordCategory, excludeId?: string): WordItem {
+  const candidates = WORDS.length > 1 ? WORDS.filter((w) => w.id !== excludeId) : WORDS;
   return candidates[Math.floor(Math.random() * candidates.length)] ?? WORDS[0];
 }
 
-function getNextEggTarget(eggsHatchedAfter: number): number {
-  const targets = [30, 80, 150, 300, 500, 1000];
-  return targets[Math.min(eggsHatchedAfter, targets.length - 1)];
+function getNextEggTarget(rarityId: EggRarityId): number {
+  return (EGG_RARITIES[rarityId] ?? EGG_RARITIES.normal).targetWords;
 }
 
 export function useGameEngine() {
@@ -124,10 +137,29 @@ export function useGameEngine() {
   const [currentKps, setCurrentKps] = useState(0);
   const [haloOpacity, setHaloOpacity] = useState(0);
   const [justHatchedInfo, setJustHatchedInfo] = useState<{
+    id: number;
+    prizeType: 'coin' | 'gem' | 'key';
+    gemColor?: string;
     bonusCoins: number;
     gotKey: boolean;
     rewardText: string;
   } | null>(null);
+  const [sessionEggsDone, setSessionEggsDone] = useState(0);
+  const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
+  const sessionEndingRef = useRef(false);
+
+  const sessionTrackerRef = useRef({
+    wordsDone: 0,
+    startTime: null as number | null,
+    keystrokes: 0,
+    misses: 0,
+    maxCombo: 0,
+    coinsEarned: 0,
+    gemsEarned: 0,
+    keysEarned: 0,
+    eggsHatched: 0,
+    currentWordMisses: 0,
+  });
 
   const sessionRef = useRef<TypingSession>(
     new TypingSession(currentWord.reading, currentWord.isEnglish)
@@ -144,6 +176,9 @@ export function useGameEngine() {
 
   const goldenRef = useRef(goldenEvent);
   goldenRef.current = goldenEvent;
+
+  const justHatchedRef = useRef(justHatchedInfo);
+  justHatchedRef.current = justHatchedInfo;
 
   // Sync sound setting
   useEffect(() => {
@@ -304,28 +339,7 @@ export function useGameEngine() {
     };
   }, [saveGame]);
 
-  // Golden Babaa Spawner
-  useEffect(() => {
-    const spawner = setInterval(() => {
-      if (goldenRef.current) return;
-      const freqMult = getGoldenFrequencyMultiplier(stateRef.current);
-      // Roughly every ~35-55 seconds on average
-      if (Math.random() < 0.08 * freqMult) {
-        const bonusWords = ['BABAA', 'FEVER', 'LUCKY', 'BAKURETSU', 'ONIGIRI', 'GOGOGO'];
-        const bonusWord = bonusWords[Math.floor(Math.random() * bonusWords.length)];
-        setGoldenEvent({
-          id: Date.now(),
-          x: 18 + Math.random() * 64,
-          y: 18 + Math.random() * 55,
-          bonusWord,
-          typedIndex: 0,
-          expiresAt: Date.now() + 13000,
-        });
-      }
-    }, 3000);
-
-    return () => clearInterval(spawner);
-  }, []);
+  // Golden Babaa now spawns from hatched eggs instead of unconditionally on a timer
 
   const triggerGoldenEffect = useCallback(() => {
     setGoldenEvent(null);
@@ -425,50 +439,85 @@ export function useGameEngine() {
     (newHatchedCount: number, pps: number, rarityId: EggRarityId) => {
       soundEngine.playGolden();
       const rarity = EGG_RARITIES[rarityId] ?? EGG_RARITIES.normal;
-      const bonusCoins = (60 + newHatchedCount * 35) * rarity.coinMultiplier;
-      const bonusCookies = Math.max(500, pps * 25) * rarity.coinMultiplier;
       const gotKey = Math.random() < rarity.keyChance;
+      // When not a key, rare eggs have high chance of spawning a dazzling 3D Gem (much stronger than coins!)
+      const gemHatchChance = Math.min(0.85, 0.2 * rarity.gemRateMultiplier);
+      const hatchedGem = !gotKey && Math.random() < gemHatchChance ? rollRandomGem() : null;
+
+      const prizeType: 'coin' | 'gem' | 'key' = gotKey
+        ? 'key'
+        : hatchedGem
+          ? 'gem'
+          : 'coin';
+
+      const baseCoins = (60 + newHatchedCount * 35) * rarity.coinMultiplier;
+      const bonusCoins = prizeType === 'gem' && hatchedGem ? baseCoins + hatchedGem.coinValue : baseCoins;
+      const bonusCookies =
+        Math.max(500, pps * (prizeType === 'gem' ? 60 : 25)) * rarity.coinMultiplier;
       const nextRarity = rollEggRarity();
 
       spawnShellShards();
-      spawnEggCoins(22, 22);
-      spawnSkyRain('coin', 14);
+      spawnEggCoins(prizeType === 'coin' ? 20 : 12, 20);
+      spawnSkyRain('coin', 12);
 
-      const rewardText = gotKey
-        ? `🪙 金貨 +${bonusCoins}枚 & 🗝️ 宝箱の鍵ゲット！！`
-        : `🪙 金貨 +${bonusCoins}枚 & ${formatNumber(bonusCookies)}タイプ魂！`;
+      const rewardText =
+        prizeType === 'key'
+          ? `🗝️ 宝箱の鍵ゲット！ + 🪙 ${formatNumber(bonusCookies)}金貨！`
+          : prizeType === 'gem' && hatchedGem
+            ? `💎 3D宝石「${hatchedGem.name}」出現！ + 🪙 ${formatNumber(bonusCookies)}金貨！`
+            : `👵 ババアコイン出現！文字を打つかクリックで発動！`;
 
-      if (gotKey) {
-        setJustHatchedInfo({
-          bonusCoins,
-          gotKey: true,
-          rewardText,
+      // When prize is 'coin' (not key and not gem), spawn Golden Babaa Coin floating around the egg!
+      if (prizeType === 'coin') {
+        const bonusWords = ['BABAA', 'FEVER', 'LUCKY', 'BAKURETSU', 'ONIGIRI', 'GOGOGO'];
+        const bonusWord = bonusWords[Math.floor(Math.random() * bonusWords.length)];
+        setGoldenEvent({
+          id: Date.now(),
+          x: 24 + Math.random() * 24,
+          y: 34 + Math.random() * 18,
+          bonusWord,
+          typedIndex: 0,
+          expiresAt: Date.now() + 14000,
         });
-        setTimeout(() => setJustHatchedInfo(null), 2200);
       }
 
+      const hatchId = senbeiIdRef.current++;
+      setJustHatchedInfo({
+        id: hatchId,
+        prizeType,
+        gemColor: hatchedGem?.color,
+        bonusCoins,
+        gotKey,
+        rewardText,
+      });
+      setTimeout(() => setJustHatchedInfo(null), prizeType === 'coin' ? 1600 : 2200);
+
       addFloatingText(
-        gotKey ? '🥚💥 大当たり！🗝️鍵出現！！' : '🥚💥 金貨大爆発！！',
+        prizeType === 'key'
+          ? '🥚💥 大当たり！🗝️鍵出現！！'
+          : prizeType === 'gem'
+            ? '🥚💥 3D宝石が輝き出した！！'
+            : '🥚💥 ババアコイン出現！！',
         45,
         24,
-        '#ffd43b',
+        prizeType === 'gem' ? hatchedGem?.color ?? '#38bdf8' : '#ffd43b',
         true,
         rewardText
       );
 
-      // Every hatched egg also grants a 12s Blessing!
+      // Gem gives a stronger 20s x5 buff; Coin/Key gives 12s x3 buff
       const hatchBuff: ActiveBuff = {
         id: `hatch_${Date.now()}`,
-        name: `🥚 ${rarity.name}の祝福`,
-        description: '12秒間 全生産量 ×3！',
+        name: prizeType === 'gem' ? `💎 ${hatchedGem?.name ?? '宝石'}の輝き` : `🥚 ${rarity.name}の祝福`,
+        description: prizeType === 'gem' ? '20秒間 全生産量 ×5！' : '12秒間 全生産量 ×3！',
         type: 'pps_mult',
-        multiplier: 3,
-        remainingMs: 12000,
-        totalMs: 12000,
+        multiplier: prizeType === 'gem' ? 5 : 3,
+        remainingMs: prizeType === 'gem' ? 20000 : 12000,
+        totalMs: prizeType === 'gem' ? 20000 : 12000,
       };
       setBuffs((prev) => [...prev, hatchBuff]);
 
-      return { bonusCoins, bonusCookies, gotKey, nextRarity };
+      return { bonusCoins, bonusCookies, gotKey, hatchedGem, nextRarity };
     },
     [addFloatingText, spawnEggCoins, spawnShellShards, spawnSkyRain]
   );
@@ -494,10 +543,64 @@ export function useGameEngine() {
     return card;
   }, [spawnSkyRain]);
 
+  const finishSession = useCallback(() => {
+    const tr = sessionTrackerRef.current;
+    const now = Date.now();
+    const durationSec = tr.startTime ? Math.max(0.5, (now - tr.startTime) / 1000) : 1;
+    const kps = tr.keystrokes / durationSec;
+    const totalAttempts = tr.keystrokes + tr.misses;
+    const accuracy = totalAttempts > 0 ? (tr.keystrokes / totalAttempts) * 100 : 100;
+    const isNewBestKps = kps > (stateRef.current.bestSessionKps || 0);
+
+    setState((prev) => ({
+      ...prev,
+      bestSessionKps: Math.max(prev.bestSessionKps || 0, kps),
+      sessionsCompleted: (prev.sessionsCompleted || 0) + 1,
+    }));
+
+    setSessionSummary({
+      wordsCompleted: tr.wordsDone,
+      durationSec,
+      kps,
+      accuracy,
+      keystrokes: tr.keystrokes,
+      misses: tr.misses,
+      maxCombo: tr.maxCombo,
+      coinsEarned: tr.coinsEarned,
+      gemsEarned: tr.gemsEarned,
+      keysEarned: tr.keysEarned,
+      eggsHatched: tr.eggsHatched,
+      isNewBestKps,
+    });
+  }, []);
+
+  const setSessionTargetCount = useCallback((count: number) => {
+    const safeCount = Math.max(1, Math.min(20, count));
+    setState((prev) => ({ ...prev, sessionTarget: safeCount }));
+  }, []);
+
+  const startNextSession = useCallback(() => {
+    sessionEndingRef.current = false;
+    sessionTrackerRef.current = {
+      wordsDone: 0,
+      startTime: null,
+      keystrokes: 0,
+      misses: 0,
+      maxCombo: 0,
+      coinsEarned: 0,
+      gemsEarned: 0,
+      keysEarned: 0,
+      eggsHatched: 0,
+      currentWordMisses: 0,
+    };
+    setSessionEggsDone(0);
+    setSessionSummary(null);
+  }, []);
+
   const handleManualCookieClick = useCallback(
     (clientX?: number, clientY?: number) => {
       // Egg clicking is a localhost-only debug substitute for typing (5 clicks = guaranteed hatch)
-      if (!IS_LOCALHOST) return;
+      if (!IS_LOCALHOST || justHatchedRef.current || sessionEndingRef.current) return;
 
       const pps = getTotalPps(stateRef.current, buffsRef.current);
       const power = getEffectiveClickPower(stateRef.current, buffsRef.current, pps);
@@ -520,13 +623,14 @@ export function useGameEngine() {
         spawnSkyRain('coin', 2);
       }
 
-      const curTarget = stateRef.current.eggTarget || 30;
+      const curTarget = stateRef.current.eggTarget || 5;
       const debugDamage = Math.max(1, Math.ceil(curTarget / 5));
       const curProgress = (stateRef.current.eggProgress || 0) + debugDamage;
       let hatchReward: {
         bonusCoins: number;
         bonusCookies: number;
         gotKey: boolean;
+        hatchedGem: { id: string } | null;
         nextRarity: EggRarityId;
       } | null = null;
       if (curProgress >= curTarget) {
@@ -537,12 +641,34 @@ export function useGameEngine() {
         );
       }
 
+      const now = Date.now();
+      keyTimestampsRef.current.push(now);
+
+      const tr = sessionTrackerRef.current;
+      if (tr.startTime === null) tr.startTime = now;
+      tr.keystrokes += 5;
+      tr.wordsDone += 1;
+      const nextCombo = stateRef.current.currentCombo + 1;
+      tr.maxCombo = Math.max(tr.maxCombo, nextCombo);
+      tr.coinsEarned += power + (hatchReward?.bonusCookies ?? 0) + (hatchReward?.bonusCoins ?? 0);
+      if (hatchReward) {
+        tr.eggsHatched += 1;
+        if (hatchReward.gotKey) tr.keysEarned += 1;
+        if (hatchReward.hatchedGem) tr.gemsEarned += 1;
+        setSessionEggsDone(tr.eggsHatched);
+      }
+
       setState((prev) => {
-        const target = prev.eggTarget || 30;
+        const target = prev.eggTarget || 5;
         const dmg = Math.max(1, Math.ceil(target / 5));
         const nextProgress = (prev.eggProgress || 0) + dmg;
         const hatched = nextProgress >= target;
         const nextHatched = (prev.eggsHatched || 0) + (hatched ? 1 : 0);
+        const nextGems = { ...(prev.collectedGems || {}) };
+        if (hatchReward?.hatchedGem) {
+          nextGems[hatchReward.hatchedGem.id] = (nextGems[hatchReward.hatchedGem.id] || 0) + 1;
+        }
+        const nextRarity = hatchReward ? hatchReward.nextRarity : prev.currentEggRarity || 'normal';
 
         return {
           ...prev,
@@ -551,32 +677,58 @@ export function useGameEngine() {
           totalCookiesAllTime: prev.totalCookiesAllTime + power + (hatchReward?.bonusCookies ?? 0),
           coinCount: (prev.coinCount || 0) + coinsEarned + (hatchReward?.bonusCoins ?? 0),
           keyCount: (prev.keyCount || 0) + (hatchReward?.gotKey ? 1 : 0),
-          currentEggRarity: hatchReward ? hatchReward.nextRarity : prev.currentEggRarity || 'normal',
+          collectedGems: nextGems,
+          currentEggRarity: nextRarity,
           eggProgress: hatched ? 0 : nextProgress,
-          eggTarget: hatched ? getNextEggTarget(nextHatched) : target,
+          eggTarget: hatched ? getNextEggTarget(nextRarity) : target,
           eggsHatched: nextHatched,
+          totalKeystrokes: prev.totalKeystrokes + 5,
+          totalWordsCompleted: prev.totalWordsCompleted + 1,
+          currentCombo: nextCombo,
+          maxCombo: Math.max(prev.maxCombo, nextCombo),
         };
       });
 
       const x = clientX ? Math.min(85, Math.max(15, (clientX / window.innerWidth) * 100)) : 38;
       const y = clientY ? Math.min(80, Math.max(20, (clientY / window.innerHeight) * 100)) : 45;
       addFloatingText(`+${formatNumber(power)}`, x, y, '#ffe066');
+
+      if (
+        !sessionEndingRef.current &&
+        tr.eggsHatched >= (stateRef.current.sessionTarget || SESSION_EGGS_TARGET)
+      ) {
+        sessionEndingRef.current = true;
+        setTimeout(() => {
+          finishSession();
+        }, 1450);
+      }
     },
-    [addFloatingText, spawnEggCoins, spawnSkyRain, triggerEggHatch]
+    [addFloatingText, finishSession, spawnEggCoins, spawnSkyRain, triggerEggHatch]
   );
 
   const handleKeyInput = useCallback(
     (key: string) => {
-      // Check if user is typing the Golden Babaa bonus word!
+      if (justHatchedRef.current || sessionEndingRef.current) return;
+      // RPG-style dual matching: if key matches Golden Babaa's next letter,
+      // advance Golden Babaa without penalizing the main word!
       if (goldenRef.current) {
         const expected = goldenRef.current.bonusWord[goldenRef.current.typedIndex];
-        if (expected && key.toUpperCase() === expected) {
+        const mainExpected = sessionRef.current.nextExpectedChars;
+        const matchesGolden = Boolean(expected && key.toUpperCase() === expected);
+        const matchesMain = mainExpected.includes(key.toLowerCase());
+
+        // Prefer Golden Babaa if already typing it, or if main word doesn't expect this key
+        if (matchesGolden && (goldenRef.current.typedIndex > 0 || !matchesMain)) {
           const nextIdx = goldenRef.current.typedIndex + 1;
+          lastActiveTypeRef.current = Date.now();
+          setHaloOpacity((prev) => Math.min(1, Math.max(0.55, prev + 0.1)));
           if (nextIdx >= goldenRef.current.bonusWord.length) {
             triggerGoldenEffect();
           } else {
+            soundEngine.playType(stateRef.current.currentCombo + nextIdx);
             setGoldenEvent((prev) => (prev ? { ...prev, typedIndex: nextIdx } : null));
           }
+          return;
         }
       }
 
@@ -589,6 +741,11 @@ export function useGameEngine() {
         lastActiveTypeRef.current = now;
         const nextCombo = stateRef.current.currentCombo + 1;
         setHaloOpacity(Math.min(1, 0.52 + nextCombo * 0.015));
+
+        const tr = sessionTrackerRef.current;
+        if (tr.startTime === null) tr.startTime = now;
+        tr.keystrokes += 1;
+        tr.maxCombo = Math.max(tr.maxCombo, nextCombo);
         const pps = getTotalPps(stateRef.current, buffsRef.current);
         const basePower = getEffectiveClickPower(
           { ...stateRef.current, currentCombo: nextCombo },
@@ -609,6 +766,7 @@ export function useGameEngine() {
         const baseGemChance = result === 'complete' ? 0.1 : 0.004;
         const gemChance = Math.min(0.6, baseGemChance * rarity.gemRateMultiplier);
         const droppedGem = Math.random() < gemChance ? rollRandomGem() : null;
+        const gemCoins = droppedGem ? droppedGem.coinValue : 0;
 
         if (result === 'complete') {
           soundEngine.playWordComplete(nextCombo >= 50);
@@ -620,7 +778,7 @@ export function useGameEngine() {
           soundEngine.playAchievement();
           spawnSkyRain('gem', 1, droppedGem.color, droppedGem.highlightColor);
           setAchievementToast(
-            `💎 宝石GET!「${droppedGem.name}」[${droppedGem.rarity}]`
+            `💎 宝石「${droppedGem.name}」(+🪙${formatNumber(gemCoins)})`
           );
           setTimeout(() => setAchievementToast(null), 2400);
         }
@@ -637,16 +795,19 @@ export function useGameEngine() {
           spawnSkyRain('coin', result === 'complete' ? 4 : 2);
         }
 
-        const eggDamage = result === 'complete' ? 4 : 1;
+        // Egg cracks ONLY on word completion (1 damage, or 2 damage for no-miss critical!)
+        const isWordComplete = result === 'complete';
+        const eggDamage = isWordComplete ? (sessionTrackerRef.current.currentWordMisses === 0 ? 2 : 1) : 0;
         const nextEggProg = (stateRef.current.eggProgress || 0) + eggDamage;
-        const curEggTarget = stateRef.current.eggTarget || 30;
+        const curEggTarget = stateRef.current.eggTarget || 5;
         let hatchReward: {
           bonusCoins: number;
           bonusCookies: number;
           gotKey: boolean;
+          hatchedGem: { id: string } | null;
           nextRarity: EggRarityId;
         } | null = null;
-        if (nextEggProg >= curEggTarget) {
+        if (eggDamage > 0 && nextEggProg >= curEggTarget) {
           hatchReward = triggerEggHatch(
             (stateRef.current.eggsHatched || 0) + 1,
             pps,
@@ -654,31 +815,44 @@ export function useGameEngine() {
           );
         }
 
+        tr.coinsEarned += totalGained + gemCoins + (hatchReward?.bonusCookies ?? 0) + (hatchReward?.bonusCoins ?? 0);
+        if (droppedGem) tr.gemsEarned += 1;
+        if (hatchReward) {
+          tr.eggsHatched += 1;
+          if (hatchReward.gotKey) tr.keysEarned += 1;
+          if (hatchReward.hatchedGem) tr.gemsEarned += 1;
+          setSessionEggsDone(tr.eggsHatched);
+        }
+
         setState((prev) => {
           const nextGems = { ...(prev.collectedGems || {}) };
           if (droppedGem) {
             nextGems[droppedGem.id] = (nextGems[droppedGem.id] || 0) + 1;
           }
+          if (hatchReward?.hatchedGem) {
+            nextGems[hatchReward.hatchedGem.id] = (nextGems[hatchReward.hatchedGem.id] || 0) + 1;
+          }
 
           const prog = (prev.eggProgress || 0) + eggDamage;
-          const target = prev.eggTarget || 30;
-          const hatched = prog >= target;
+          const target = prev.eggTarget || 5;
+          const hatched = eggDamage > 0 && prog >= target;
           const nextHatched = (prev.eggsHatched || 0) + (hatched ? 1 : 0);
+          const nextRarity = hatchReward ? hatchReward.nextRarity : prev.currentEggRarity || 'normal';
 
           return {
             ...prev,
-            cookies: prev.cookies + totalGained + (hatchReward?.bonusCookies ?? 0),
-            totalCookiesRun: prev.totalCookiesRun + totalGained + (hatchReward?.bonusCookies ?? 0),
-            totalCookiesAllTime: prev.totalCookiesAllTime + totalGained + (hatchReward?.bonusCookies ?? 0),
-            coinCount: (prev.coinCount || 0) + coinsEarned + (hatchReward?.bonusCoins ?? 0),
+            cookies: prev.cookies + totalGained + gemCoins + (hatchReward?.bonusCookies ?? 0) + (hatchReward?.bonusCoins ?? 0),
+            totalCookiesRun: prev.totalCookiesRun + totalGained + gemCoins + (hatchReward?.bonusCookies ?? 0) + (hatchReward?.bonusCoins ?? 0),
+            totalCookiesAllTime: prev.totalCookiesAllTime + totalGained + gemCoins + (hatchReward?.bonusCookies ?? 0) + (hatchReward?.bonusCoins ?? 0),
+            coinCount: (prev.coinCount || 0) + coinsEarned + gemCoins + (hatchReward?.bonusCoins ?? 0),
             keyCount: (prev.keyCount || 0) + (hatchReward?.gotKey ? 1 : 0),
-            currentEggRarity: hatchReward ? hatchReward.nextRarity : prev.currentEggRarity || 'normal',
+            currentEggRarity: nextRarity,
             eggProgress: hatched ? 0 : prog,
-            eggTarget: hatched ? getNextEggTarget(nextHatched) : target,
+            eggTarget: hatched ? getNextEggTarget(nextRarity) : target,
             eggsHatched: nextHatched,
             collectedGems: nextGems,
             totalKeystrokes: prev.totalKeystrokes + 1,
-            totalWordsCompleted: prev.totalWordsCompleted + (result === 'complete' ? 1 : 0),
+            totalWordsCompleted: prev.totalWordsCompleted + (isWordComplete ? 1 : 0),
             currentCombo: nextCombo,
             maxCombo: Math.max(prev.maxCombo, nextCombo),
           };
@@ -687,7 +861,7 @@ export function useGameEngine() {
         // Floating manga SFX & score
         const rx = 25 + Math.random() * 35;
         const ry = 25 + Math.random() * 25;
-        if (result === 'complete') {
+        if (isWordComplete) {
           const sfx = MANGA_SFX_WORDS[Math.floor(Math.random() * MANGA_SFX_WORDS.length)];
           addFloatingText(
             `${sfx} +${formatNumber(totalGained)}`,
@@ -697,15 +871,30 @@ export function useGameEngine() {
             true
           );
 
+          tr.currentWordMisses = 0;
+          tr.wordsDone += 1;
+
           // Instant 0ms next word transition
           const nextWord = pickRandomWord(stateRef.current.selectedCategory, currentWord.id);
           sessionRef.current = new TypingSession(nextWord.reading, nextWord.isEnglish);
           setCurrentWord(nextWord);
+
+          if (
+            !sessionEndingRef.current &&
+            tr.eggsHatched >= (stateRef.current.sessionTarget || SESSION_EGGS_TARGET)
+          ) {
+            sessionEndingRef.current = true;
+            setTimeout(() => {
+              finishSession();
+            }, 1450);
+          }
         } else {
           addFloatingText(`+${formatNumber(totalGained)}`, rx, ry, '#ffe066');
         }
       } else {
         // Miss
+        sessionTrackerRef.current.misses += 1;
+        sessionTrackerRef.current.currentWordMisses += 1;
         soundEngine.playMiss();
         setMissShake(true);
         setTimeout(() => setMissShake(false), 180);
@@ -716,7 +905,7 @@ export function useGameEngine() {
         }));
       }
     },
-    [addFloatingText, currentWord.id, spawnEggCoins, spawnSkyRain, triggerEggHatch, triggerGoldenEffect]
+    [addFloatingText, currentWord.id, finishSession, spawnEggCoins, spawnSkyRain, triggerEggHatch, triggerGoldenEffect]
   );
 
   const buyBuilding = useCallback((buildingId: string, amount: number) => {
@@ -855,6 +1044,10 @@ export function useGameEngine() {
     currentKps,
     haloOpacity,
     justHatchedInfo,
+    sessionEggsDone,
+    sessionSummary,
+    startNextSession,
+    setSessionTargetCount,
     totalPps,
     clickPower,
     handleKeyInput,

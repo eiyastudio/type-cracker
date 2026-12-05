@@ -97,6 +97,21 @@ export interface SkyRainItem {
   scale: number;
 }
 
+export interface SessionSummary {
+  wordsCompleted: number;
+  durationSec: number;
+  kps: number;
+  accuracy: number;
+  keystrokes: number;
+  misses: number;
+  maxCombo: number;
+  coinsEarned: number;
+  gemsEarned: number;
+  keysEarned: number;
+  eggsHatched: number;
+  isNewBestKps: boolean;
+}
+
 export interface GameState {
   cookies: number;
   totalCookiesRun: number;
@@ -107,6 +122,9 @@ export interface GameState {
   eggProgress: number;
   eggTarget: number;
   eggsHatched: number;
+  sessionTarget: number;
+  bestSessionKps: number;
+  sessionsCompleted: number;
   collectedGems: Record<string, number>;
   collectedCards: Record<string, number>;
   collectedBills?: Record<string, number>;

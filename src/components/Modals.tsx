@@ -8,12 +8,13 @@ import {
   getGemBonusMultiplier,
   getTotalPotentialPrestigeChips,
 } from '../engine/gameMath';
-import { GameState } from '../types/game';
+import { GameState, SessionSummary } from '../types/game';
 import { GemSvg } from './GemIcon';
 import { TradingCard } from './TradingCard';
 
 export type ActiveModalType =
   | 'achievements'
+  | 'interval'
   | 'chest'
   | 'cards'
   | 'gems'
@@ -26,6 +27,9 @@ interface ModalsProps {
   activeModal: ActiveModalType;
   onClose: () => void;
   state: GameState;
+  sessionSummary: SessionSummary | null;
+  onStartNextSession: () => void;
+  onSetSessionTarget: (count: number) => void;
   onOpenChest: () => CardDef | null;
   onAscend: () => void;
   onToggleSound: () => void;
@@ -39,6 +43,9 @@ export const Modals: React.FC<ModalsProps> = ({
   activeModal,
   onClose,
   state,
+  sessionSummary,
+  onStartNextSession,
+  onSetSessionTarget,
   onOpenChest,
   onAscend,
   onToggleSound,
@@ -97,6 +104,7 @@ export const Modals: React.FC<ModalsProps> = ({
     >
       <div className="dialog-header">
         <h1 id="modal-title" className="dialog-title">
+          {activeModal === 'interval' && '🏁 セッション完了！成績発表＆ご褒美タイム'}
           {activeModal === 'achievements' && `🏆 実績 (${state.achievements.length}/${ACHIEVEMENTS.length})`}
           {activeModal === 'chest' && `🧰 伝説の宝箱 (🗝️ 所持鍵: ${state.keyCount || 0}本)`}
           {activeModal === 'cards' && `🃏 ババア＆モンスターカード図鑑 (${collectedCardKinds}/${CARDS.length})`}
@@ -113,6 +121,83 @@ export const Modals: React.FC<ModalsProps> = ({
       </div>
 
       <div className="dialog-body">
+        {activeModal === 'interval' && sessionSummary && (
+          <div className="interval-panel">
+            <div className="interval-hero">
+              <div className="interval-kps-box">
+                <div className="interval-kps-label">平均タイピング速度</div>
+                <div className="interval-kps-val">
+                  {sessionSummary.kps.toFixed(2)} <small>打鍵/秒</small>
+                </div>
+                {sessionSummary.isNewBestKps && (
+                  <span className="new-record-badge">🎉 NEW RECORD!!</span>
+                )}
+              </div>
+              <div className="interval-metrics-grid">
+                <div className="interval-metric">
+                  <span>クリア時間</span>
+                  <strong>{sessionSummary.durationSec.toFixed(1)} 秒</strong>
+                </div>
+                <div className="interval-metric">
+                  <span>総タイプ数</span>
+                  <strong>{sessionSummary.keystrokes.toLocaleString()} 打鍵</strong>
+                </div>
+                <div className="interval-metric">
+                  <span>正確率 / 最高コンボ</span>
+                  <strong>{sessionSummary.accuracy.toFixed(1)}% / {sessionSummary.maxCombo}</strong>
+                </div>
+                <div className="interval-metric">
+                  <span>稼いだコイン</span>
+                  <strong className="highlight-gold">🪙 {formatNumber(sessionSummary.coinsEarned)} 枚</strong>
+                </div>
+                <div className="interval-metric">
+                  <span>クリア単語 / 割った卵</span>
+                  <strong>{sessionSummary.wordsCompleted}問 / 🥚{sessionSummary.eggsHatched}個</strong>
+                </div>
+                <div className="interval-metric">
+                  <span>宝石 / 鍵</span>
+                  <strong>💎 {sessionSummary.gemsEarned}個 / 🗝️ {sessionSummary.keysEarned}本</strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="interval-chest-box">
+              <div className="interval-chest-head">
+                <strong>🧰 インターバル限定！宝箱タイム</strong>
+                <span>所持鍵: 🗝️ {state.keyCount || 0}本</span>
+              </div>
+              {openedCard ? (
+                <div className="chest-result-wrap">
+                  <div className="chest-result-banner">✨ 宝箱からカードが出現！！ ✨</div>
+                  <TradingCard card={openedCard} size="large" />
+                </div>
+              ) : null}
+              <button
+                type="button"
+                disabled={(state.keyCount || 0) <= 0}
+                className="open-chest-btn"
+                onClick={() => {
+                  const c = onOpenChest();
+                  if (c) setOpenedCard(c);
+                }}
+              >
+                {(state.keyCount || 0) > 0
+                  ? `🗝️ 鍵を1本使って宝箱を開ける！（残り ${state.keyCount} 本）`
+                  : '鍵がありません（次のセッションで卵を割って鍵をゲットしよう！）'}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="next-session-btn"
+              onClick={onStartNextSession}
+              autoFocus
+            >
+              🔥 休憩終了！次の{state.sessionTarget || 3}卵セッションへ！
+            </button>
+          </div>
+        )}
+
         {activeModal === 'achievements' && (
           <>
             <p className="dialog-desc">
@@ -192,9 +277,31 @@ export const Modals: React.FC<ModalsProps> = ({
         {activeModal === 'gems' && (
           <>
             <p className="dialog-desc">
-              タイピングすると卵から金貨が飛び出し、たまに神秘の宝石が宇宙から降ってきます！
-              宝石を集めると全生産量アップ（現在ボーナス: <strong>+{gemBonusPct}%</strong> / 所持金貨: <strong>{formatNumber(state.coinCount || 0)}枚</strong>）
+              タイピングや卵から宝石が出現すると、<strong>換算レート分の金貨</strong> を即ゲット＆コレクションで全生産量アップ！
+              （現在ボーナス: <strong>+{gemBonusPct}%</strong> / 所持金貨: <strong>{formatNumber(state.cookies)}枚</strong>）
             </p>
+            <div className="gem-rate-table-wrap">
+              <table className="gem-rate-table">
+                <thead>
+                  <tr>
+                    <th>レア</th>
+                    <th>宝石名</th>
+                    <th>金貨換算レート</th>
+                    <th>生産ボーナス</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {GEMS.map((g) => (
+                    <tr key={`rate-${g.id}`}>
+                      <td><span className="rate-rarity-tag">{g.rarity}</span></td>
+                      <td>{g.name}</td>
+                      <td className="highlight-gold">🪙 {g.coinValue.toLocaleString()} 枚</td>
+                      <td>+{g.bonusPercent}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <div className="achievements-grid">
               {GEMS.map((gem) => {
                 const count = state.collectedGems?.[gem.id] || 0;
@@ -219,8 +326,8 @@ export const Modals: React.FC<ModalsProps> = ({
                       </div>
                       <div className="ach-desc">
                         {unlocked
-                          ? `${gem.description} (初回+${gem.bonusPercent}% / 重複+1%)`
-                          : 'タイピングで空から降ってくる！'}
+                          ? `${gem.description} (🪙${gem.coinValue.toLocaleString()}枚相当 / 初回+${gem.bonusPercent}%)`
+                          : `レート: 🪙${gem.coinValue.toLocaleString()}枚相当`}
                       </div>
                     </div>
                   </div>
@@ -232,9 +339,9 @@ export const Modals: React.FC<ModalsProps> = ({
 
         {activeModal === 'stats' && (
           <div className="stats-list">
-            <div className="stat-row"><span>現在の所持タイプ魂</span><strong>{formatNumber(state.cookies)}</strong></div>
-            <div className="stat-row"><span>今回の周回で稼いだ合計</span><strong>{formatNumber(state.totalCookiesRun)}</strong></div>
-            <div className="stat-row"><span>全期間トータルタイプ魂</span><strong>{formatNumber(state.totalCookiesAllTime)}</strong></div>
+            <div className="stat-row"><span>現在の所持金貨</span><strong>🪙 {formatNumber(state.cookies)}</strong></div>
+            <div className="stat-row"><span>今回の周回で稼いだ金貨</span><strong>🪙 {formatNumber(state.totalCookiesRun)}</strong></div>
+            <div className="stat-row"><span>全期間トータル金貨</span><strong>🪙 {formatNumber(state.totalCookiesAllTime)}</strong></div>
             <div className="stat-row"><span>累計タイプ文字数</span><strong>{state.totalKeystrokes.toLocaleString()} 文字</strong></div>
             <div className="stat-row"><span>クリアしたお題数</span><strong>{state.totalWordsCompleted.toLocaleString()} 個</strong></div>
             <div className="stat-row"><span>タイプ正確率</span><strong>{accuracy}%</strong></div>
@@ -248,8 +355,8 @@ export const Modals: React.FC<ModalsProps> = ({
         {activeModal === 'prestige' && (
           <div className="prestige-panel">
             <p className="dialog-desc">
-              累計タイプ魂が <strong>100万</strong> を超えると「転生」が可能になります。
-              転生すると所持タイプ魂や施設はリセットされますが、<strong>「伝説のキートップ」</strong>を獲得し、
+              累計金貨が <strong>100万</strong> を超えると「転生」が可能になります。
+              転生すると所持金貨や施設はリセットされますが、<strong>「伝説のキートップ」</strong>を獲得し、
               1個につき永続で全生産量が <strong>+10%</strong> されます！
             </p>
             <div className="prestige-box">
@@ -267,7 +374,7 @@ export const Modals: React.FC<ModalsProps> = ({
             >
               {pendingChips > 0
                 ? `🕊️ 転生して +${pendingChips} 個のキートップを得る！`
-                : 'まだ転生できません（累計100万タイプ魂が必要）'}
+                : 'まだ転生できません（累計100万金貨が必要）'}
             </button>
           </div>
         )}
@@ -327,6 +434,27 @@ export const Modals: React.FC<ModalsProps> = ({
               />
               {statusMsg && <div className="status-msg">{statusMsg}</div>}
             </div>
+
+            <hr className="dialog-divider" />
+
+            <details className="hidden-debug-menu">
+              <summary>🔧 隠しメニュー（検証・調整用）</summary>
+              <div className="setting-row" style={{ marginTop: '8px' }}>
+                <span>1セッションで割る卵の数</span>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  {[1, 3, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      className={`amt-btn ${(state.sessionTarget || 3) === n ? 'is-active' : ''}`}
+                      onClick={() => onSetSessionTarget(n)}
+                    >
+                      {n}卵
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </details>
 
             <hr className="dialog-divider" />
 
