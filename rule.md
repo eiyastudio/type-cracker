@@ -5,7 +5,13 @@
 ## 1. 作業開始前の確認
 - コードの計画・編集を行う前に、必ず以下を確認して最新の仕様と経緯を把握する：
   - `docs/specs/architecture.md`（現在のアーキテクチャ・仕様書）
+  - `docs/specs/somen-architecture.md`（本プロジェクトの必須アーキテクチャ規約：Somen Architecture）
   - `docs/journal.md`（直近の作業日誌）
+
+## 1.5 アーキテクチャ規約（Somen Architecture 準拠）
+- **Passive View**: React コンポーネントはスナップショットの描画とコマンドの `dispatch` のみを行い、ビジネス状態（`useState`）やビジネスフロー（`useEffect`）を持たない。
+- **Centralized Orchestration**: すべてのビジネスロジックと状態遷移は `src/core/` 配下の純粋な `transition(state, command)` と外部ストア（`useSyncExternalStore`）に集約する。
+- **Explicit Effects**: サウンド再生・タイマー進行・セーブ等の副作用は、状態フラグ監視ではなく明示的な `AppEffect` として Effect Handler で実行する。
 
 ## 2. 仕様書の継続的更新（必須）
 - 機能追加、UI/配色変更、ゲームバランス調整、状態管理・データ構造の変更を行った場合は、**同じ作業の中で必ず `docs/specs/architecture.md` を最新状態に書き換えること**。

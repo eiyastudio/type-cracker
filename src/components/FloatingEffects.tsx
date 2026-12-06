@@ -22,7 +22,7 @@ export const FloatingEffects: React.FC<FloatingEffectsProps> = ({
         {items.map((item) => (
           <div
             key={item.id}
-            className={`floating-text ${item.isBig ? 'is-big' : ''}`}
+            className={`floating-text ${item.isBig ? 'is-big' : ''} ${item.variant ? `is-${item.variant}` : ''}`}
             style={{
               left: `${item.x}%`,
               top: `${item.y}%`,

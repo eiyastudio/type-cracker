@@ -6,6 +6,8 @@ export interface HatchedPrizeVisual {
   id: number;
   prizeType: 'coin' | 'gem' | 'key';
   gemColor?: string;
+  originX?: number;
+  originY?: number;
 }
 
 interface WebGpuCoinsCanvasProps {
@@ -97,10 +99,12 @@ export const WebGpuCoinsCanvas: React.FC<WebGpuCoinsCanvasProps> = ({
       seenEggIdsRef.current.add(c.id);
 
       const dir = c.dx >= 0 ? 1 : -1;
+      const ox = c.originX ?? cx;
+      const oy = c.originY ?? cy;
       simCoinsRef.current.push({
         id: c.id,
-        x: cx + c.startX,
-        y: cy + c.startY,
+        x: ox + c.startX,
+        y: oy + c.startY,
         z: 0.2 + Math.random() * 0.3,
         vx: dir * (110 + Math.random() * 190),
         vy: -(190 + Math.random() * 190),
@@ -182,8 +186,10 @@ export const WebGpuCoinsCanvas: React.FC<WebGpuCoinsCanvasProps> = ({
     seenHatchedIdRef.current = hatchedPrize.id;
 
     const rect = eggCenterRef.current?.getBoundingClientRect();
-    const cx = rect ? rect.left + rect.width / 2 : window.innerWidth * 0.36;
-    const cy = rect ? rect.top + rect.height / 2 : window.innerHeight * 0.44;
+    const cx =
+      hatchedPrize.originX ?? (rect ? rect.left + rect.width / 2 : window.innerWidth * 0.36);
+    const cy =
+      hatchedPrize.originY ?? (rect ? rect.top + rect.height / 2 : window.innerHeight * 0.44);
 
     if (hatchedPrize.prizeType === 'gem') {
       const [r, g, b] = hexToRgb01(hatchedPrize.gemColor ?? '#3b82f6');

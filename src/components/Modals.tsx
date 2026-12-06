@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ACHIEVEMENTS } from '../data/achievements';
-import { CardDef, CARDS } from '../data/cards';
+import { CardDef, CARDS, getCardUpgradeReq } from '../data/cards';
+import { EQUIPMENT_RARITY_META, getEquipmentSalvageCoins } from '../data/equipment';
 import { GEMS } from '../data/gems';
 import { formatNumber } from '../engine/format';
 import {
   getCardBonusMultiplier,
   getGemBonusMultiplier,
+  getPlayerBattleStats,
   getTotalPotentialPrestigeChips,
 } from '../engine/gameMath';
-import { GameState, SessionSummary } from '../types/game';
+import { EquipmentItem, EquipmentSlot, GameState, SessionSummary } from '../types/game';
 import { GemSvg } from './GemIcon';
 import { TradingCard } from './TradingCard';
 
@@ -17,6 +19,7 @@ export type ActiveModalType =
   | 'interval'
   | 'chest'
   | 'cards'
+  | 'gear'
   | 'gems'
   | 'stats'
   | 'prestige'
@@ -30,7 +33,11 @@ interface ModalsProps {
   sessionSummary: SessionSummary | null;
   onStartNextSession: () => void;
   onSetSessionTarget: (count: number) => void;
-  onOpenChest: () => CardDef | null;
+  onOpenChest: () => { card: CardDef; gear: EquipmentItem } | null;
+  onToggleEquipMinion: (cardId: string) => void;
+  onUpgradeMinionCard: (cardId: string) => boolean;
+  onEquipGear: (itemId: string) => void;
+  onSalvageGear: (itemId: string) => void;
   onAscend: () => void;
   onToggleSound: () => void;
   onToggleReducedFx: () => void;
@@ -47,6 +54,10 @@ export const Modals: React.FC<ModalsProps> = ({
   onStartNextSession,
   onSetSessionTarget,
   onOpenChest,
+  onToggleEquipMinion,
+  onUpgradeMinionCard,
+  onEquipGear,
+  onSalvageGear,
   onAscend,
   onToggleSound,
   onToggleReducedFx,
@@ -58,7 +69,7 @@ export const Modals: React.FC<ModalsProps> = ({
   const [importText, setImportText] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
-  const [openedCard, setOpenedCard] = useState<CardDef | null>(null);
+  const [openedChest, setOpenedChest] = useState<{ card: CardDef; gear: EquipmentItem } | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -67,7 +78,7 @@ export const Modals: React.FC<ModalsProps> = ({
     if (activeModal) {
       setStatusMsg('');
       setConfirmReset(false);
-      setOpenedCard(null);
+      setOpenedChest(null);
       if (!dialog.open) {
         dialog.showModal();
       }
@@ -94,6 +105,10 @@ export const Modals: React.FC<ModalsProps> = ({
   const gemBonusPct = Math.round((getGemBonusMultiplier(state) - 1) * 100);
   const collectedCardKinds = CARDS.filter((c) => (state.collectedCards?.[c.id] || 0) > 0).length;
   const cardBonusPct = Math.round((getCardBonusMultiplier(state) - 1) * 100);
+  const battleStats = getPlayerBattleStats(state);
+  const equippedMinions = state.equippedMinions || [];
+  const inventory = state.equipmentInventory || [];
+  const equippedIds = new Set(Object.values(state.equippedGear || {}).filter(Boolean));
 
   return (
     <dialog
@@ -104,10 +119,11 @@ export const Modals: React.FC<ModalsProps> = ({
     >
       <div className="dialog-header">
         <h1 id="modal-title" className="dialog-title">
-          {activeModal === 'interval' && '🏁 セッション完了！成績発表＆ご褒美タイム'}
+          {activeModal === 'interval' && '🏁 成績発表'}
           {activeModal === 'achievements' && `🏆 実績 (${state.achievements.length}/${ACHIEVEMENTS.length})`}
           {activeModal === 'chest' && `🧰 伝説の宝箱 (🗝️ 所持鍵: ${state.keyCount || 0}本)`}
-          {activeModal === 'cards' && `🃏 ババア＆モンスターカード図鑑 (${collectedCardKinds}/${CARDS.length})`}
+          {activeModal === 'cards' && `🃏 ババア＆モンスター図鑑 (${collectedCardKinds}/${CARDS.length})`}
+          {activeModal === 'gear' && `⚔️ 装備（ギア）管理`}
           {activeModal === 'gems' && `💎 神秘の宝石図鑑 (${collectedKinds}/${GEMS.length})`}
           {activeModal === 'stats' && '📊 統計データ'}
           {activeModal === 'prestige' && '🕊️ 転生（昇天）システム'}
@@ -161,39 +177,13 @@ export const Modals: React.FC<ModalsProps> = ({
               </div>
             </div>
 
-            <div className="interval-chest-box">
-              <div className="interval-chest-head">
-                <strong>🧰 インターバル限定！宝箱タイム</strong>
-                <span>所持鍵: 🗝️ {state.keyCount || 0}本</span>
-              </div>
-              {openedCard ? (
-                <div className="chest-result-wrap">
-                  <div className="chest-result-banner">✨ 宝箱からカードが出現！！ ✨</div>
-                  <TradingCard card={openedCard} size="large" />
-                </div>
-              ) : null}
-              <button
-                type="button"
-                disabled={(state.keyCount || 0) <= 0}
-                className="open-chest-btn"
-                onClick={() => {
-                  const c = onOpenChest();
-                  if (c) setOpenedCard(c);
-                }}
-              >
-                {(state.keyCount || 0) > 0
-                  ? `🗝️ 鍵を1本使って宝箱を開ける！（残り ${state.keyCount} 本）`
-                  : '鍵がありません（次のセッションで卵を割って鍵をゲットしよう！）'}
-              </button>
-            </div>
-
             <button
               type="button"
               className="next-session-btn"
               onClick={onStartNextSession}
               autoFocus
             >
-              🔥 休憩終了！次の{state.sessionTarget || 3}卵セッションへ！
+              🏠 拠点へ戻る
             </button>
           </div>
         )}
@@ -223,14 +213,44 @@ export const Modals: React.FC<ModalsProps> = ({
         {activeModal === 'chest' && (
           <div className="chest-panel">
             <p className="dialog-desc">
-              卵が割れた時に稀に出る <strong>🗝️ 宝箱の鍵</strong> を使って、貴重なババア＆モンスターカードを召喚しよう！
-              レアな卵（白銀・黄金・虹）ほど鍵が出やすいぞ！
+              卵が割れた時に出る <strong>🗝️ 宝箱の鍵</strong> を使って、<strong>ミニオンカード</strong> と <strong>装備品（ギア）</strong> を同時に手に入れよう！
             </p>
             <div className="chest-stage">
-              {openedCard ? (
+              {openedChest ? (
                 <div className="chest-result-wrap">
-                  <div className="chest-result-banner">✨ 宝箱からカードが出現！！ ✨</div>
-                  <TradingCard card={openedCard} size="large" />
+                  <div className="chest-result-banner">✨ 宝箱からカード＆装備が出現！！ ✨</div>
+                  <div className="chest-dual-drop">
+                    <TradingCard card={openedChest.card} size="large" />
+                    <div
+                      className="gear-item-card is-drop"
+                      style={{
+                        borderColor: EQUIPMENT_RARITY_META[openedChest.gear.rarity].color,
+                      }}
+                    >
+                      <div className="gear-item-head">
+                        <span className="gear-icon">{openedChest.gear.icon}</span>
+                        <div>
+                          <div
+                            className="gear-rarity"
+                            style={{ color: EQUIPMENT_RARITY_META[openedChest.gear.rarity].color }}
+                          >
+                            {EQUIPMENT_RARITY_META[openedChest.gear.rarity].label}
+                          </div>
+                          <div className="gear-name">{openedChest.gear.name}</div>
+                        </div>
+                      </div>
+                      <div className="gear-stats">
+                        {openedChest.gear.atk > 0 && <span>⚔️攻撃 +{openedChest.gear.atk}</span>}
+                        {openedChest.gear.def > 0 && <span>🛡️防御 +{openedChest.gear.def}</span>}
+                        {openedChest.gear.hp > 0 && <span>❤️HP +{openedChest.gear.hp}</span>}
+                        {openedChest.gear.spd > 0 && <span>⚡速度 +{openedChest.gear.spd}</span>}
+                        {openedChest.gear.critChance > 0 && <span>💥会心 +{openedChest.gear.critChance}%</span>}
+                        {openedChest.gear.splashPct > 0 && <span>🌊範囲 +{openedChest.gear.splashPct}%</span>}
+                        {openedChest.gear.coinBonusPct > 0 && <span>🪙金貨 +{openedChest.gear.coinBonusPct}%</span>}
+                      </div>
+                      <div className="gear-flavor">{openedChest.gear.flavor}</div>
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <div className="chest-closed-icon">🧰</div>
@@ -241,8 +261,8 @@ export const Modals: React.FC<ModalsProps> = ({
               disabled={(state.keyCount || 0) <= 0}
               className="open-chest-btn"
               onClick={() => {
-                const c = onOpenChest();
-                if (c) setOpenedCard(c);
+                const res = onOpenChest();
+                if (res) setOpenedChest(res);
               }}
             >
               {(state.keyCount || 0) > 0
@@ -255,23 +275,175 @@ export const Modals: React.FC<ModalsProps> = ({
         {activeModal === 'cards' && (
           <>
             <p className="dialog-desc">
-              卵を割ると中からババアやモンスターのカードが出現！
-              カードを集めると全生産量アップ（現在ボーナス: <strong>+{cardBonusPct}%</strong> / 割った卵: <strong>{state.eggsHatched || 0}個</strong>）
+              最大<strong>5枚</strong>までデッキに編成して卵割りに協力させよう！同じカード＋コインで<strong>レベルアップ</strong>も可能！
+              （デッキ編成中: <strong>{equippedMinions.length}/5</strong> / 生産ボーナス: <strong>+{cardBonusPct}%</strong>）
             </p>
+            <div className="deck-slots-bar" aria-label="現在のデッキ編成">
+              {Array.from({ length: 5 }).map((_, idx) => {
+                const cid = equippedMinions[idx];
+                const card = cid ? CARDS.find((c) => c.id === cid) : undefined;
+                const lv = cid ? state.cardLevels?.[cid] || 1 : 1;
+                if (!card) {
+                  return (
+                    <div key={`deck-empty-${idx}`} className="deck-slot-pill is-empty">
+                      <span>スロット{idx + 1}</span>
+                      <small>空き</small>
+                    </div>
+                  );
+                }
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    className="deck-slot-pill is-filled"
+                    onClick={() => onToggleEquipMinion(card.id)}
+                    title="クリックでデッキから外す"
+                  >
+                    <img src={card.image} alt={card.name} />
+                    <div className="deck-slot-meta">
+                      <strong>{card.name}</strong>
+                      <small>Lv.{lv} · クリックで外す</small>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
             <div className="cards-grid">
               {CARDS.map((card) => {
                 const count = state.collectedCards?.[card.id] || 0;
+                const level = state.cardLevels?.[card.id] || 1;
+                const isEquipped = equippedMinions.includes(card.id);
+                const req = getCardUpgradeReq(level);
+                const canUpgrade = count >= req.copies && state.cookies >= req.coins;
                 return (
-                  <TradingCard
-                    key={card.id}
-                    card={card}
-                    count={count}
-                    locked={count === 0}
-                  />
+                  <div key={card.id} className="card-slot-wrap">
+                    <TradingCard
+                      card={card}
+                      count={count}
+                      level={level}
+                      equipped={isEquipped}
+                      locked={count === 0}
+                    />
+                    {count > 0 && (
+                      <div className="card-actions-row">
+                        <button
+                          type="button"
+                          className={`card-action-btn ${isEquipped ? 'is-equipped' : ''}`}
+                          onClick={() => onToggleEquipMinion(card.id)}
+                        >
+                          {isEquipped ? '✓ デッキ中(外す)' : 'デッキに入れる'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canUpgrade}
+                          className="card-action-btn is-upgrade"
+                          onClick={() => onUpgradeMinionCard(card.id)}
+                          title={`必要: 同カード${req.copies}枚 & コイン${formatNumber(req.coins)}`}
+                        >
+                          LvUP ({count}/{req.copies}枚 · 🪙{formatNumber(req.coins)})
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
           </>
+        )}
+
+        {activeModal === 'gear' && (
+          <div className="gear-modal-panel">
+            <div className="gear-equipped-summary">
+              <div className="gear-stats-banner">
+                <span>❤️HP {battleStats.maxHp}</span>
+                <span>⚔️攻撃 {battleStats.atk}</span>
+                <span>🛡️防御 {battleStats.def}</span>
+                <span>⚡速度 {battleStats.spd}</span>
+                <span>💥会心 {battleStats.critChance}%</span>
+                <span>🌊範囲 {battleStats.splashPct}%</span>
+              </div>
+              <div className="gear-slots-grid">
+                {(['weapon', 'armor', 'charm'] as EquipmentSlot[]).map((slot) => {
+                  const item = battleStats.equippedGear[slot];
+                  const slotLabel = slot === 'weapon' ? '⚔️ 武器' : slot === 'armor' ? '🛡️ 防具' : '🔔 お守り';
+                  return (
+                    <div key={slot} className="gear-equipped-slot">
+                      <div className="gear-slot-label">{slotLabel}</div>
+                      {item ? (
+                        <div
+                          className="gear-slot-item"
+                          style={{ borderColor: EQUIPMENT_RARITY_META[item.rarity].color }}
+                        >
+                          <span>{item.icon} <strong>{item.name}</strong></span>
+                          <small>
+                            {item.atk > 0 ? `攻+${item.atk} ` : ''}
+                            {item.def > 0 ? `防+${item.def} ` : ''}
+                            {item.hp > 0 ? `HP+${item.hp} ` : ''}
+                            {item.spd > 0 ? `速+${item.spd}` : ''}
+                          </small>
+                        </div>
+                      ) : (
+                        <div className="gear-slot-empty">未装備（宝箱から入手！）</div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="gear-inventory-grid">
+              {inventory.map((item) => {
+                const isEq = equippedIds.has(item.id);
+                const rMeta = EQUIPMENT_RARITY_META[item.rarity];
+                const salvageVal = getEquipmentSalvageCoins(item);
+                return (
+                  <div
+                    key={item.id}
+                    className={`gear-item-card ${isEq ? 'is-equipped' : ''}`}
+                    style={{ borderColor: rMeta.color }}
+                  >
+                    <div className="gear-item-head">
+                      <span className="gear-icon">{item.icon}</span>
+                      <div>
+                        <div className="gear-rarity" style={{ color: rMeta.color }}>
+                          {rMeta.label} · {item.slot === 'weapon' ? '武器' : item.slot === 'armor' ? '防具' : 'お守り'}
+                        </div>
+                        <div className="gear-name">{item.name}</div>
+                      </div>
+                    </div>
+                    <div className="gear-stats">
+                      {item.atk > 0 && <span>⚔️攻撃 +{item.atk}</span>}
+                      {item.def > 0 && <span>🛡️防御 +{item.def}</span>}
+                      {item.hp > 0 && <span>❤️HP +{item.hp}</span>}
+                      {item.spd > 0 && <span>⚡速度 +{item.spd}</span>}
+                      {item.critChance > 0 && <span>💥会心 +{item.critChance}%</span>}
+                      {item.splashPct > 0 && <span>🌊範囲 +{item.splashPct}%</span>}
+                      {item.coinBonusPct > 0 && <span>🪙金貨 +{item.coinBonusPct}%</span>}
+                    </div>
+                    <div className="gear-actions">
+                      <button
+                        type="button"
+                        disabled={isEq}
+                        className="gear-btn-equip"
+                        onClick={() => onEquipGear(item.id)}
+                      >
+                        {isEq ? '✓ 装備中' : '装備する'}
+                      </button>
+                      {!isEq && (
+                        <button
+                          type="button"
+                          className="gear-btn-salvage"
+                          onClick={() => onSalvageGear(item.id)}
+                        >
+                          分解 (+🪙{salvageVal})
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         )}
 
         {activeModal === 'gems' && (
@@ -442,11 +614,11 @@ export const Modals: React.FC<ModalsProps> = ({
               <div className="setting-row" style={{ marginTop: '8px' }}>
                 <span>1セッションで割る卵の数</span>
                 <div style={{ display: 'flex', gap: '6px' }}>
-                  {[1, 3, 5].map((n) => (
+                  {[5, 10, 15].map((n) => (
                     <button
                       key={n}
                       type="button"
-                      className={`amt-btn ${(state.sessionTarget || 3) === n ? 'is-active' : ''}`}
+                      className={`amt-btn ${(state.sessionTarget || 10) === n ? 'is-active' : ''}`}
                       onClick={() => onSetSessionTarget(n)}
                     >
                       {n}卵
